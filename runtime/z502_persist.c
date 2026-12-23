@@ -11,6 +11,23 @@ typedef unsigned int u32;
 typedef unsigned long usize;
 
 #define PERSIST_WORD1 ((volatile u32 *)(usize)Z502_PERSIST_WORD1_VA)
+#define PERSIST_WORD2 ((volatile u32 *)(usize)Z502_PERSIST_WORD2_VA)
+
+static u32 persist_get_cell(volatile u32 *cell, u32 shift, u32 mask, u32 default_val) {
+    u16 payload = 0u;
+    if (!z502_persist_decode_word(*cell, &payload)) return default_val;
+    return ((u32)payload >> shift) & mask;
+}
+
+static void persist_set_cell(volatile u32 *cell, u32 shift, u32 mask, u32 val) {
+    u32 old = *cell;
+    u16 payload = (u16)Z502_PERSIST_MAGIC_VAL;
+    (void)z502_persist_decode_word(old, &payload);
+    payload = (u16)(((u32)payload & ~(mask << shift)) | ((val & mask) << shift));
+    payload = (u16)(((u32)payload & ~(u32)Z502_PERSIST_MAGIC_MASK) | Z502_PERSIST_MAGIC_VAL);
+    *cell = z502_persist_encode_word(old, payload);
+    __asm__ volatile("dmb ishst" ::: "memory");
+}
 
 u32 z502_persist_crc8_16(u32 payload) {
     u32 crc = 0u;
@@ -45,17 +62,21 @@ int z502_persist_read_word1(u16 *out_payload) {
 }
 
 u32 z502_persist_get_field(u32 shift, u32 mask, u32 default_val) {
-    u16 payload = 0u;
-    if (!z502_persist_decode_word(*PERSIST_WORD1, &payload)) return default_val;
-    return ((u32)payload >> shift) & mask;
+    return persist_get_cell(PERSIST_WORD1, shift, mask, default_val);
 }
 
 void z502_persist_set_field(u32 shift, u32 mask, u32 val) {
-    u32 old = *PERSIST_WORD1;
-    u16 payload = (u16)Z502_PERSIST_MAGIC_VAL;
-    (void)z502_persist_decode_word(old, &payload);
-    payload = (u16)(((u32)payload & ~(mask << shift)) | ((val & mask) << shift));
-    payload = (u16)(((u32)payload & ~(u32)Z502_PERSIST_MAGIC_MASK) | Z502_PERSIST_MAGIC_VAL);
-    *PERSIST_WORD1 = z502_persist_encode_word(old, payload);
-    __asm__ volatile("dmb ishst" ::: "memory");
+    persist_set_cell(PERSIST_WORD1, shift, mask, val);
+}
+
+int z502_persist_read_word2(u16 *out_payload) {
+    return z502_persist_decode_word(*PERSIST_WORD2, out_payload);
+}
+
+u32 z502_persist_get_field_w2(u32 shift, u32 mask, u32 default_val) {
+    return persist_get_cell(PERSIST_WORD2, shift, mask, default_val);
+}
+
+void z502_persist_set_field_w2(u32 shift, u32 mask, u32 val) {
+    persist_set_cell(PERSIST_WORD2, shift, mask, val);
 }

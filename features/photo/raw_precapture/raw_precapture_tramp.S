@@ -94,3 +94,14 @@ z502_raw_precap_fill_wrap:
     ldp x29, x30, [sp], #0x10
     ret
 .size z502_raw_precap_fill_wrap,.-z502_raw_precap_fill_wrap
+
+/* Role 5 (V1.2 pre_count): 0x40F62C40 & 0x40F64DB8 -> stock 0x40F672CC.
+ * w0 = d3 option (1..3); returns pre-release frame count in w0. */
+.global z502_raw_precap_pre_count_wrap
+.type z502_raw_precap_pre_count_wrap,%function
+z502_raw_precap_pre_count_wrap:
+    Z502_THUNK_ENTER
+    bl z502_raw_precap_pre_count_c
+    Z502_THUNK_LEAVE
+    ret
+.size z502_raw_precap_pre_count_wrap,.-z502_raw_precap_pre_count_wrap

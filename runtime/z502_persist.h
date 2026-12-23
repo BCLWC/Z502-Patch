@@ -29,28 +29,36 @@
  *   bit  11     Z502_PERSIST_PRECAP_RAW       C15/C30 Pre-Release RAW enable (0=OFF, 1=ON)
  *   bit  12     Z502_PERSIST_PRECAP_CFG       1 once user explicitly toggled Pre-Release RAW (0 -> default ON)
  *
- * Word2 (item 0x0F20 mirror, FW_PERSIST_WORD2_CAND_VA) is NOT implemented here
- * (not hardware-verified yet).
+ * Word2 = RAM mirror of item 0x0F20 at FW_PERSIST_WORD2_CAND_VA
+ * (0x0a03e6a218, identical type=0 len=1 1-byte-in-u32 cell in 0x43eb5938).
+ * Same magic (0xA000) + CRC-8 (poly 0x07) layout, providing 13 additional bits:
+ *   bits 0..1   Z502_PERSIST_W2_PRECAP_BURST  Pre-Release Burst tier (0=Stock, 1=2x, 2=Max)
+ *   bits 2..12  reserved (keep zero until explicitly allocated)
  * ------------------------------------------------------------------------- */
-#define Z502_PERSIST_WORD1_VA           FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
-#define Z502_PERSIST_MAGIC_MASK         0xE000u
-#define Z502_PERSIST_MAGIC_VAL          0xA000u
-#define Z502_PERSIST_F_GATE_OFF_SHIFT   0u
-#define Z502_PERSIST_F_GATE_OFF_MASK    0x1u
-#define Z502_PERSIST_BATT_MODE_SHIFT    1u
-#define Z502_PERSIST_BATT_MODE_MASK     0x1u
-#define Z502_PERSIST_SHUTTER_SHIFT      2u
-#define Z502_PERSIST_SHUTTER_MASK       0x3u
-#define Z502_PERSIST_SHUTTER_CFG_SHIFT  4u
-#define Z502_PERSIST_SHUTTER_CFG_MASK   0x1u
-#define Z502_PERSIST_SHUTTER_HI_SHIFT   5u
-#define Z502_PERSIST_SHUTTER_HI_MASK    0x7u
-#define Z502_PERSIST_SHUTTER_VOL_SHIFT  8u
-#define Z502_PERSIST_SHUTTER_VOL_MASK   0x7u
-#define Z502_PERSIST_PRECAP_RAW_SHIFT   11u
-#define Z502_PERSIST_PRECAP_RAW_MASK    0x1u
-#define Z502_PERSIST_PRECAP_CFG_SHIFT   12u
-#define Z502_PERSIST_PRECAP_CFG_MASK    0x1u
+#define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
+#define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
+#define Z502_PERSIST_MAGIC_MASK           0xE000u
+#define Z502_PERSIST_MAGIC_VAL            0xA000u
+#define Z502_PERSIST_F_GATE_OFF_SHIFT     0u
+#define Z502_PERSIST_F_GATE_OFF_MASK      0x1u
+#define Z502_PERSIST_BATT_MODE_SHIFT      1u
+#define Z502_PERSIST_BATT_MODE_MASK       0x1u
+#define Z502_PERSIST_SHUTTER_SHIFT        2u
+#define Z502_PERSIST_SHUTTER_MASK         0x3u
+#define Z502_PERSIST_SHUTTER_CFG_SHIFT    4u
+#define Z502_PERSIST_SHUTTER_CFG_MASK     0x1u
+#define Z502_PERSIST_SHUTTER_HI_SHIFT     5u
+#define Z502_PERSIST_SHUTTER_HI_MASK      0x7u
+#define Z502_PERSIST_SHUTTER_VOL_SHIFT    8u
+#define Z502_PERSIST_SHUTTER_VOL_MASK     0x7u
+#define Z502_PERSIST_PRECAP_RAW_SHIFT     11u
+#define Z502_PERSIST_PRECAP_RAW_MASK      0x1u
+#define Z502_PERSIST_PRECAP_CFG_SHIFT     12u
+#define Z502_PERSIST_PRECAP_CFG_MASK      0x1u
+
+/* Word2 (item 0x0F20) bit fields */
+#define Z502_PERSIST_W2_PRECAP_BURST_SHIFT 0u
+#define Z502_PERSIST_W2_PRECAP_BURST_MASK  0x3u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);
@@ -58,5 +66,8 @@ unsigned int z502_persist_encode_word(unsigned int old_word, unsigned short payl
 int          z502_persist_read_word1(unsigned short *out_payload);
 unsigned int z502_persist_get_field(unsigned int shift, unsigned int mask, unsigned int default_val);
 void         z502_persist_set_field(unsigned int shift, unsigned int mask, unsigned int val);
+int          z502_persist_read_word2(unsigned short *out_payload);
+unsigned int z502_persist_get_field_w2(unsigned int shift, unsigned int mask, unsigned int default_val);
+void         z502_persist_set_field_w2(unsigned int shift, unsigned int mask, unsigned int val);
 
 #endif /* Z502_PERSIST_H */

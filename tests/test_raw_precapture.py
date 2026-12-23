@@ -36,12 +36,14 @@ STACK_TOP = 0x60008000
 STATE_VA = 0x0A0340BF28
 PRECAP_STATE_VA = 0x0A0340BFD8
 WORD1_VA = 0x0A03E6A1C4
+WORD2_VA = 0x0A03E6A218
 HSFC_MODE_VA = 0x0A03CE7A48
 
 STOCK_MARK_VA = 0x40F516D0
 STOCK_KEEP_VA = 0x4101F3E0
 STOCK_TIMER_VA = 0x40C7CBF8
 STOCK_FILL_VA = 0x40E7CA98
+STOCK_PRE_COUNT_VA = 0x40F672CC
 
 WORK_VA = 0x70000000
 REQ_VA = WORK_VA + 0x0000
@@ -69,12 +71,12 @@ def _make_uc(elf_bytes: bytes):
     )
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-    uc.mem_map(0x401B0000, 0x20000)
+    uc.mem_map(0x401B0000, 0x40000)
     for va, data in parse_sections(elf_bytes):
         uc.mem_write(va, data)
 
     # Map stub code pages for stock A2 functions & STOP
-    for base in (0x40F51000, 0x4101F000, 0x40C7C000, 0x40E7C000, STOP):
+    for base in (0x40F51000, 0x40F67000, 0x4101F000, 0x40C7C000, 0x40E7C000, STOP):
         uc.mem_map(base, 0x1000)
         uc.mem_write(base, b"\xC0\x03\x5F\xD6" * 0x400)  # ret
 
@@ -93,6 +95,7 @@ def _make_uc(elf_bytes: bytes):
         "keep_calls": [],
         "timer_calls": [],
         "fill_calls": [],
+        "pre_count_calls": [],
         "mark_ret": 0x1234,
         "keep_ret": 0x5678,
         "timer_ret": 0x9ABC,
@@ -131,6 +134,19 @@ def _make_uc(elf_bytes: bytes):
             )
             stubs["fill_calls"].append(args)
             u.reg_write(UC_ARM64_REG_X0, stubs["fill_ret"])
+            u.reg_write(UC_ARM64_REG_PC, u.reg_read(UC_ARM64_REG_LR))
+        elif addr == STOCK_PRE_COUNT_VA:
+            opt = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
+            md = struct.unpack("<I", u.mem_read(HSFC_MODE_VA, 4))[0]
+            stubs["pre_count_calls"].append((md, opt))
+            stock_tbl = {
+                6: (5, 8, 15),
+                3: (9, 15, 30),
+                5: (18, 30, 60),
+                4: (36, 60, 120),
+            }
+            val = stock_tbl[md][opt - 1] if (md in stock_tbl and 1 <= opt <= 3) else 0
+            u.reg_write(UC_ARM64_REG_X0, val)
             u.reg_write(UC_ARM64_REG_PC, u.reg_read(UC_ARM64_REG_LR))
 
     uc.hook_add(UC_HOOK_CODE, on_code, begin=0x40C7C000, end=0x41020000)
@@ -195,22 +211,23 @@ def main() -> int:
         manifest, elf_bytes, _stock = _build_combo(Path(td))
         syms = {k: int(v, 16) for k, v in manifest["runtime"]["symbols"].items()}
 
-        # PASS 0: pure-RO, cave budget, multi-domain menu & direct_bl hooks
+        # PASS 0: pure-RO, 256 KiB cave budget, multi-domain menu & direct_bl hooks
         data_secs = parse_sections(elf_bytes, wanted=(".data", ".bss"))
         assert not data_secs, f"payload must be pure RO, got {data_secs}"
-        assert manifest["runtime"]["payload_bytes"] <= 65280
+        assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
         assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"]
-        assert len(manifest["hooks"]) == 17  # 2 gate call_tail + 11 raw_precapture + 4 battery_pct direct_bl
-        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 15
+        assert len(manifest["hooks"]) == 19  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct direct_bl
+        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 17
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume", "raw_precapture", "battery_pct"
+            "shutter_sound", "shutter_sd_more", "shutter_volume",
+            "raw_precapture", "raw_precap_burst", "battery_pct",
         ]
         assert manifest["menu_items"][3]["target"] == "photo"
-        assert manifest["menu_items"][3]["sub_domain"] == "photo"
+        assert manifest["menu_items"][4]["target"] == "photo"
         print(
-            f"PASS 0: combo pure-RO ({manifest['runtime']['payload_bytes']} B), "
-            f"17 hooks (15 direct_bl), Photo+Setup+CameraSounds multi-domain OK"
+            f"PASS 0: combo pure-RO ({manifest['runtime']['payload_bytes']} B / 256 KiB cave), "
+            f"19 hooks (17 direct_bl), 6 menu items OK"
         )
 
         uc, stubs, call = _make_uc(elf_bytes)
@@ -335,6 +352,40 @@ def main() -> int:
         vol = call(syms["z502_persist_get_field"], 8, 0x7, 0)
         assert ((hi << 2) | lo) == 17 and cfg == 1 and vol == 2
         print("PASS 6: warm-boot persistence OFF/ON + zero collision with shutter_sound 0x0F0B bits")
+
+        # PASS 7: V1.2 Pre-Release Burst (a2_pre_count) + Word2 (0x0F20) persistence
+        uc.mem_write(WORD2_VA, struct.pack("<I", 0x00000042))  # factory low byte 0x42
+        _init_gate_active(uc, syms, call)
+        assert call(syms["z502_raw_precap_burst_menu_get"]) == 0  # default Stock
+
+        # Stock (0): delegates to STOCK_PRE_COUNT (0x40F672CC)
+        stubs["pre_count_calls"].clear()
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 6))  # C15
+        assert [call(syms["z502_raw_precap_pre_count_wrap"], o) for o in (1, 2, 3)] == [5, 8, 15]
+        assert len(stubs["pre_count_calls"]) == 3
+
+        # 2x (1): C15 -> 8/15/30 (2s), C30 -> 15/30/45 (1.5s), C60/C120 -> stock
+        call(syms["z502_raw_precap_burst_menu_pick"], 1)
+        assert call(syms["z502_raw_precap_burst_menu_get"]) == 1
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 6))
+        assert [call(syms["z502_raw_precap_pre_count_wrap"], o) for o in (0, 1, 2, 3, 4)] == [0, 8, 15, 30, 0]
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 3))
+        assert [call(syms["z502_raw_precap_pre_count_wrap"], o) for o in (1, 2, 3)] == [15, 30, 45]
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 5))  # C60 -> stock
+        assert call(syms["z502_raw_precap_pre_count_wrap"], 3) == 60
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 4))  # C120 -> stock
+        assert call(syms["z502_raw_precap_pre_count_wrap"], 3) == 120
+
+        # Max (2): C15 -> 8/15/45 (3s), C30 -> 15/30/60 (2s), persists in Word2 (0x0F20) preserving low byte 0x42
+        call(syms["z502_raw_precap_burst_menu_pick"], 2)
+        assert (struct.unpack("<I", uc.mem_read(WORD2_VA, 4))[0] & 0xFF) == 0x42
+        _init_gate_active(uc, syms, call)  # warm boot wipes RAM -> reloads Max from Word2
+        assert call(syms["z502_raw_precap_burst_menu_get"]) == 2
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 6))
+        assert [call(syms["z502_raw_precap_pre_count_wrap"], o) for o in (1, 2, 3)] == [8, 15, 45]
+        uc.mem_write(HSFC_MODE_VA, struct.pack("<I", 3))
+        assert [call(syms["z502_raw_precap_pre_count_wrap"], o) for o in (1, 2, 3)] == [15, 30, 60]
+        print("PASS 7: V1.2 Pre-Release Burst (Stock/2x/Max, C15 3s / C30 2s, C60/C120 stock, Word2 persist)")
 
     print("RAW PRECAPTURE TESTS OK")
     return 0

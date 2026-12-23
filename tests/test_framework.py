@@ -54,6 +54,7 @@ def test_target_consistency() -> None:
         ("FW_FN_A2_STOCK_KEEP", "A2_STOCK_KEEP"),
         ("FW_FN_A2_STOCK_TIMER", "A2_STOCK_TIMER"),
         ("FW_FN_A2_STOCK_FILL", "A2_STOCK_FILL"),
+        ("FW_FN_A2_STOCK_PRE_COUNT", "A2_STOCK_PRE_COUNT"),
         ("FW_FN_HUD_ICON_DRAW", "HUD_ICON_DRAW"),
         ("FW_FN_HUD_TEXT_DRAW", "HUD_TEXT_DRAW"),
     ):
@@ -196,7 +197,8 @@ def test_build_shutter_sound_preset() -> None:
         assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"]
         assert manifest["tick_fns"] == ["z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick"]
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume", "raw_precapture", "battery_pct"
+            "shutter_sound", "shutter_sd_more", "shutter_volume",
+            "raw_precapture", "raw_precap_burst", "battery_pct",
         ]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)

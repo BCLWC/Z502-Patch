@@ -206,6 +206,7 @@
 #define FW_FN_A2_STOCK_KEEP             0x4101F3E0ULL
 #define FW_FN_A2_STOCK_TIMER            0x40C7CBF8ULL
 #define FW_FN_A2_STOCK_FILL             0x40E7CA98ULL
+#define FW_FN_A2_STOCK_PRE_COUNT        0x40F672CCULL
 
 /* ---- Smooth Battery Percentage HUD (v18) ---- */
 #define FW_FN_HUD_ICON_DRAW             0x4041F6C4ULL

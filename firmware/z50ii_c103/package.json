@@ -21,12 +21,12 @@
   },
   "layout": {
     "cave_va": "0x401b0000",
-    "cave_bytes": 65536,
+    "cave_bytes": 262144,
     "hook_region_va": "0x401b0000",
     "hook_region_bytes": 256,
     "payload_va": "0x401b0100",
-    "payload_limit_bytes": 65280,
-    "note": "stock zero run 0x401a0000..0x401fffff; this project owns 0x401b0000..0x401bffff. Do not stack with legacy z502 plugins (they also use 0x401b0000+)."
+    "payload_limit_bytes": 261888,
+    "note": "stock zero run 0x401a0000..0x401fffff (384 KiB); this project owns 0x401b0000..0x401effff (256 KiB, byte-verified zero & ROX). Do not stack with legacy z502 plugins."
   },
   "ram": {
     "gate_state_va": "0x0a0340bf28",

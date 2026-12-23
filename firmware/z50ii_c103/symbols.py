@@ -318,6 +318,7 @@ class FW_FUNCS:
     A2_STOCK_KEEP = 0x4101F3E0            # Pool 0x3E raw frame release (skipped & stashed for marked frames)
     A2_STOCK_TIMER = 0x40C7CBF8           # GetTime(&t0) immediately after keep (restores stashed E to R+0x540)
     A2_STOCK_FILL = 0x40E7CA98            # Still writer descriptor fill (returns writer mode in w0)
+    A2_STOCK_PRE_COUNT = 0x40F672CC       # uint32_t (d3_opt: 1..3) -> pre-release frame count for active HSFC mode
 
     # ---- Smooth Battery Percentage HUD (v18) ----
     HUD_ICON_DRAW = 0x4041F6C4            # Stock battery icon draw callee on views 0x15..0x18
@@ -346,6 +347,11 @@ class FW_HOOKS:
     A2_FILL_SITES = (
         (0x40E7CA3C, 0x40E7CA98),
         (0x40E7CF58, 0x40E7CA98),
+    )
+    # V1.2 Pre-Release Burst frame count callers (unique 2 BL sites -> 0x40F672CC)
+    A2_PRE_COUNT_SITES = (
+        (0x40F62C40, 0x40F672CC),
+        (0x40F64DB8, 0x40F672CC),
     )
 
     # Smooth Battery Percentage HUD (v18: views 0x15..0x18 photo/video LCD/EVF)

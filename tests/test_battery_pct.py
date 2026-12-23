@@ -57,7 +57,7 @@ def _make_uc(elf_bytes: bytes):
     )
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-    uc.mem_map(0x401B0000, 0x20000)
+    uc.mem_map(0x401B0000, 0x40000)
     for va, data in parse_sections(elf_bytes):
         uc.mem_write(va, data)
 
@@ -111,16 +111,17 @@ def main() -> int:
         zblob = Path(manifest["_paths"]["zplugin"]).read_bytes()
         candidate = zplugin.replay(zblob, stock)
 
-        # PASS 0: pure-RO, cave budget, hooks, slot 0x12B & Setup menu
+        # PASS 0: pure-RO, 256 KiB cave budget, hooks, slot 0x12B & Setup menu
         assert not parse_sections(elf_bytes, wanted=(".data", ".bss"))
-        assert manifest["runtime"]["payload_bytes"] <= 65280
+        assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
         assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"]
-        assert len(manifest["hooks"]) == 17  # 2 gate + 11 raw_precap + 4 battery_pct
+        assert len(manifest["hooks"]) == 19  # 2 gate + 13 raw_precap + 4 battery_pct
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume", "raw_precapture", "battery_pct"
+            "shutter_sound", "shutter_sd_more", "shutter_volume",
+            "raw_precapture", "raw_precap_burst", "battery_pct",
         ]
-        assert manifest["menu_items"][4]["target"] == "setup"
+        assert manifest["menu_items"][5]["target"] == "setup"
         # Verify all 4 SLOT_ADDRS hold 0x12B (299), NOT 0xC0!
         for slot_va in (0x0A02837BC4, 0x0A02837D54, 0x0A02837EE4, 0x0A02838074):
             off = slot_va - 0x0A02808000 + 0x04856000

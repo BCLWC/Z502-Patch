@@ -188,7 +188,20 @@ def persist_api_tests(candidate: bytes, manifest: dict) -> None:
     assert (w & 0xFF) == 0x01, "stock low byte must be preserved"
     assert call("z502_persist_read_word1", out_va) == 1
     assert int.from_bytes(uc.mem_read(out_va, 2), "little") == 0xA008
-    print("PASS persist: golden hw vectors encode/decode, field get/set, stock low byte preserved")
+
+    # Word2 (0x0F20 at 0x0a03e6a218): independent 13-bit cell preserving stock low byte
+    word2_va = 0x0A03E6A218
+    uc.mem_write(word2_va, (0x55).to_bytes(4, "little"))
+    assert call("z502_persist_read_word2", out_va) == 0
+    assert call("z502_persist_get_field_w2", 0, 3, 0) == 0
+    call("z502_persist_set_field_w2", 0, 3, 2)
+    w2 = r32(word2_va)
+    assert (w2 & 0xFF) == 0x55, "Word2 stock low byte must be preserved"
+    assert call("z502_persist_get_field_w2", 0, 3, 0) == 2
+    assert call("z502_persist_read_word2", out_va) == 1
+    assert int.from_bytes(uc.mem_read(out_va, 2), "little") == 0xA002
+    assert r32(word1_va) == w, "Word2 writes must not disturb Word1"
+    print("PASS persist: golden hw vectors + Word1 (0x0F0B) & Word2 (0x0F20) isolation verified")
 
 
 def main() -> int:

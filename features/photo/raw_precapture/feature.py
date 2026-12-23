@@ -68,6 +68,16 @@ class RawPrecaptureFeature(Feature):
                     purpose=f"A2 fill site {idx}: populate HE TicoRAW descriptor, 3 previews, ACR tags",
                 )
             )
+        for idx, (site, callee) in enumerate(FW_HOOKS.A2_PRE_COUNT_SITES):
+            specs.append(
+                HookSpec(
+                    target_va=site,
+                    orig_callee=callee,
+                    fn="z502_raw_precap_pre_count_wrap",
+                    kind="direct_bl",
+                    purpose=f"V1.2 pre_count site {idx}: optional C15/C30 extended pre-release burst length",
+                )
+            )
         return specs
 
     def menu_items(self) -> list[MenuItemSpec]:
@@ -83,5 +93,21 @@ class RawPrecaptureFeature(Feature):
                 kind="toggle",
                 category="photo",
                 target="photo",
-            )
+            ),
+            MenuItemSpec(
+                id="raw_precap_burst",
+                title="Pre-Release Burst",
+                options=(
+                    "Stock (0.3/0.5/1s)",
+                    "2x (C15 2s / C30 1.5s)",
+                    "Max (C15 3s / C30 2s)",
+                ),
+                short_options=("Stock", "2x", "Max"),
+                get_fn="z502_raw_precap_burst_menu_get",
+                pick_fn="z502_raw_precap_burst_menu_pick",
+                after_stock_row=13,  # directly beneath Pre-Release RAW
+                kind="choice",
+                category="photo",
+                target="photo",
+            ),
         ]
