@@ -1,0 +1,124 @@
+<p align="right"><a href="README.md">English</a> | <b>简体中文</b></p>
+
+# z502-patch — Nikon Z50II (C1.03) 模块化原生菜单固件补丁套件
+
+> **非官方开源研究项目**，与尼康公司（Nikon Corporation）或 Adobe 无任何隶属或授权关系。
+> **合规声明：本仓库严禁且绝不包含任何尼康原厂固件镜像、加密/签名密钥、解密工具、绕过脚本或第三方受版权保护的二进制权重。** 详见 [NOTICE.md](NOTICE.md)。
+
+`z502-patch` 是一套面向 **Nikon Z50II（固件 C1.03）** 的洁净室分层静态固件补丁工具链与纯只读（`0 B .data`、`0 B .bss`）AArch64 运行时，架构对标 `Wayne-u/z52-patch`。所有功能均直接集成进 **尼康机内原生菜单**，支持正常关机自动记忆（`0x0F0B` + CRC-8 校验），打包前全部经过真实 AArch64 **Unicorn 指令级仿真验证**，并输出标准 SAPLUGIN v6 差分包（`.zplugin`）。
+
+---
+
+## 功能一览与验证状态
+
+| 功能模块 | 机内原生菜单入口 | 功能说明 | 验证状态 |
+| --- | --- | --- | --- |
+| **原生多域菜单引擎 + 固件版本状态行**（`fwver` + `menu_kit`） | `设定菜单 -> 固件版本 (0x2EB)` + 照片 (`0x01A`) / 设定 (`0x297`) / 照相机声音 (`0x2D3`) | `0x2EB` 底行显示 `[CF] Z502 C1.03 Menu`；支持按菜单域隔离的原生子页（`0x0BC`/`0x114`/`0x23F`/`0x2D5`）、拉丁字体对齐与动态隐藏 | **Z50II C1.03 真机已验证** |
+| **自定义电子快门声 Pro**（`shutter_sound`） | `设定菜单 -> 照相机声音 (0x2D3 -> 0x2D5)` | 4 档内置音色（`Stock` / `Leica M` / `Classic DSLR` / `Film SLR`）+ 最多 **14 个 SD 卡实名 `.wav` 文件**（优先扫 `CUSTOM_SOUND` 回退根目录，零卡顿 UI 线程按需扫描，超 5 个自动展开 `SD Sounds 6-14`）、**独立 5 档快门音量（`Level 1–5`）**、**切换即时试听**（静音模式自动抑制）、支持 16-bit PCM 单/双声道及 8–96 kHz 自动整数重采样、断电记忆 | **Z50II C1.03 真机已验证** |
+| **C15 / C30 14-bit RAW 预拍摄**（`raw_precapture`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 新增原生开关 **`Pre-Release RAW`**：`ON (C15/C30 NEF)` 输出 15/30 fps 14-bit TicoRAW HE `.NEF`（含完整机内放大预览槽 + Adobe Camera Raw 原生直开）；`OFF (Stock JPEG)` 即时回退原厂 JPEG 无需重启，支持断电记忆 | **上游 A2 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
+| **平滑电量百分比 / 电压 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模原电池位替换为 EMA + 迟滞平滑 **`Percent (%)`**（`85%`、`100%`）或实时 **`Voltage (V)`**（`7.8V`），保留深浅背景/暖光配色与 `<6.5V` 红字低电告警；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **上游 v18 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
+
+---
+
+## 预编译发布包（`releases/v1.0.0-c103/`）
+
+[`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md) 中的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
+
+- **`Z50II-C103-shutter_sound.zplugin`**（`48,297 B`，**真机已验证**）：独立自定义快门声 Pro 版（独立音量 + 14 个实名 SD WAV + 即时试听 + 固件版本标）。
+- **`Z50II-C103-combo.zplugin`**（`70,508 B`，**三合一统一包**）：**自定义快门声 Pro + C15/C30 RAW 预拍摄 + 平滑电量 %/V HUD** 三域原生菜单全合体（载荷 `64,240 B`，单 64 KiB 代码洞，共 16 个 NOR 单元）。
+
+---
+
+## 刷写教程与安全注意事项
+
+> [!CAUTION]
+> **刷写前请务必逐条阅读以下安全须知：**
+> 1. **严格核对机型与固件版本**：仅适用于 **Nikon Z50II 原厂固件 C1.03**。切勿刷入其他机型或其他固件版本！
+> 2. **严禁叠包刷入（极其重要）**：在已有插件生效时直接覆盖刷入新 `.zplugin` 可能导致死机或无法开机。**每次刷入任何新包前，必须先在 ZFlashKit 中点 `Revert` 还原回干净原厂态（`state=empty`）！**
+> 3. **保持电量充足**：刷写与还原过程中请确保相机电量 > 50%，切勿中途断电或拔线。
+> 4. **测试前务必拔掉 USB 线**：连着电脑（尤其是 macOS）USB/PTP 时，尼康相机会锁定快门无法拍照。刷完后请先关机、**拔掉 USB 线**，再开机测试菜单与拍摄。
+> 5. **风险自担**：修改 SPI NOR 闪存在任何情况下都存在设备故障、丢数据或影响官方保修的风险，详情见 [NOTICE.md](NOTICE.md)。
+
+### 刷写步骤（使用 ZFlashKit / SAPP）
+
+1. **确认固件版本**：开机进入 `设定菜单 -> 固件版本`，确认当前版本为 **`C 1.03`**。
+2. **准备刷写工具**：前往外部开源工具 [ZFlashKit](https://github.com/AnyZcam/ZFlashKit)（`anyz.cam`）按其官方文档准备好刷写环境。
+3. **先还原干净态（必做）**：
+   - 将 Z50II 连接至 ZFlashKit。
+   - 若相机此前刷过任何补丁，**务必先点击 `Revert`**，等待还原完成并确认插件状态为空（`empty`）。
+4. **刷入 `.zplugin`**：
+   - 按需选择 `Z50II-C103-combo.zplugin`（三合一）或 `Z50II-C103-shutter_sound.zplugin`（单快门声版）。
+   - 建议先核对 [`releases/v1.0.0-c103/SHA256SUMS.txt`](releases/v1.0.0-c103/SHA256SUMS.txt) 中的 SHA-256 校验值。
+   - 在 ZFlashKit 中刷入并等待回读校验 100% 通过。
+5. **拔线重启验收**：
+   - 关闭相机，**拔掉 USB 数据线**，重新开机。
+   - 进入 `设定菜单 -> 固件版本`，底部应出现 **`[CF] Z502 C1.03 Menu`**，表示补丁已正常运行。
+
+### SD 卡自定义快门声使用说明
+
+1. 在 SD 卡根目录新建文件夹 **`CUSTOM_SOUND`**（即 `SD卡/CUSTOM_SOUND/`）。*（若未创建该文件夹或里面没有 `.wav` 文件，相机会自动回退扫描 SD 卡根目录。）*
+2. 将最多 **14 个标准 PCM `.wav` 音频文件** 放入 `CUSTOM_SOUND/`：
+   - 支持格式：**16-bit 无压缩 PCM**、**单声道或双声道**、采样率 **8 kHz – 96 kHz**（机内自动整数重采样为 48 kHz 立体声，单文件有效长度最长约 1.02 秒）。
+   - 自动忽略 macOS 生成的 `._*.wav` 隐藏文件及子文件夹。
+   - 建议使用简短英文/数字文件名（如 `Leica_M11.wav`、`Hasselblad.wav`、`Nikon_F3.wav`），机内菜单将直接显示真实文件名！
+3. 进入相机 **`设定菜单 -> 照相机声音`**：
+   - **`Shutter Sound`**：选择 4 档内置音色或 SD 卡第 1–5 个实名 WAV（确认后立即试听 1 声；静音摄影开启时自动静默）。
+   - **`SD Sounds 6-14`**：卡内 ≤ 5 个 WAV 时自动隐藏；超过 5 个时自动出现，可选第 6–14 个 WAV。
+   - **`Shutter Volume`**：独立 5 档快门音量（`Level 1` – `Level 5 (Max)`），调节后即时试听。
+
+### 预拍摄 RAW 与电量 HUD 使用说明（`combo` 三合一包）
+
+- **Pre-Release RAW**：进入 **`照片拍摄菜单 -> Pre-Release RAW`**（紧跟在 `RAW 录制` 下方），默认 **`ON (C15/C30 NEF)`**。将释放模式切至 **`C15`** 或 **`C30`**（并在自定义菜单 `d3` 开启预拍摄释放），拍摄即输出 14-bit HE `.NEF`（支持机内正常放大与 Adobe Camera Raw 直开）；切至 **`OFF (Stock JPEG)`** 立刻恢复原厂 JPEG。
+- **Battery HUD**：拍照与录像的 LCD / EVF 原电池图标位默认显示平滑百分比（` 85%`、`100%`）。进入 **`设定菜单 -> Battery HUD`**（紧跟在 `电池信息` 下方）可在 **`Percent (%)`** 与 **`Voltage (V)`** 之间一键切换。
+- **断电记忆**：以上全部设置均复用原厂正常关机写入流程（设置槽 `0x0F0B` + CRC-8），正常开关机即可持久保存。
+
+### 卸载与恢复原厂
+
+- 连接 ZFlashKit 点击 **`Revert`** 即可一键彻底恢复原厂固件。
+- 本项目全程不修改相机 Bootloader，如遇异常均可按 ZFlashKit 官方恢复流程执行 `Revert` 还原。
+
+---
+
+## 本地从源码构建
+
+### 环境要求
+
+- Python 3.10+（运行 Unicorn 指令仿真测试需安装 `unicorn` 与 `capstone`）
+- 支持 `--target=aarch64-none-elf` 的 `clang`
+- `rust-lld` 或 `ld.lld`（若不在 `PATH` 可通过 `$Z502_LLD` 指定）
+- 使用者**自行合法备妥**的 Z50II C1.03 原厂 EG 镜像（`eg2295_0103d0.bi`，`80,017,781 B`，SHA-256 `824b1cfbaca58e29351bf997eb385bc04eb84da8006074968dff5764dd7ef7a8`）。**本仓库不提供任何原厂固件或密钥。**
+
+### 构建与测试命令
+
+```bash
+export Z502_STOCK_EG=/path/to/eg2295_0103d0.bi
+
+# 查看全部模块与预设
+python3 patch.py --list
+
+# 校验原厂 EG 指纹与挂点前像
+python3 patch.py --check
+
+# 构建三合一合体包（快门声 Pro + 预拍摄 RAW + 电量 HUD）
+python3 patch.py --preset combo --build
+
+# 单独构建某个预设：shutter_sound | raw_precapture | battery_pct | gate_only
+python3 patch.py --preset shutter_sound --build
+
+# 运行全套 8 组离线 + Unicorn 仿真测试
+python3 tests/test_framework.py
+python3 tests/test_menu_catalog.py
+python3 tests/test_menu_kit.py
+python3 tests/test_shutter_sound.py
+python3 tests/test_raw_precapture.py
+python3 tests/test_battery_pct.py
+python3 tests/test_gate_unicorn.py
+python3 tests/test_loader.py
+```
+
+---
+
+## 致谢与合规声明
+
+- 本项目基于 **`AGPL-3.0-or-later`** 开源（见 [LICENSE](LICENSE)）。
+- 完整合规声明、反规避法律边界以及上游开源致谢（`Wayne-u/z52-patch`、`Z50IItset/z502-precapture-c103`、`AnyZcam/ZFlashKit`、`RdWing/z63patch`、`PIPA12344/z8-card-wav`、`QHXWL/zf-burst-precapture`、`Make-Z63-Great-Again/Z63-Ultra`、`Ran-ying`、`XinmiaoZhao/NikonFirmwarePatch` 等）请查阅 **[NOTICE.md](NOTICE.md)**。

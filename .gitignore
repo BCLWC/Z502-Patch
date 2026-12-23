@@ -1,0 +1,36 @@
+# Build outputs and temporary artifacts
+build/
+*.o
+*.elf
+*.ld
+*.disasm
+*.map
+*.tmp
+
+# Firmware dumps, keys, NOR backups, and raw media (NEVER commit!)
+*.bi
+*.bin
+*.BIN
+*.fw
+*.enc
+*.key
+*.pem
+*.nef
+*.NEF
+*.dng
+*.DNG
+*.jpg
+*.JPG
+*.wav
+*.WAV
+
+# Python & OS clutter
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+.DS_Store
+Thumbs.db
+
+# Internal scratch logs
+PROGRESS-*.md

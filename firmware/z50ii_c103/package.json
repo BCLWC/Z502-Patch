@@ -1,0 +1,36 @@
+{
+  "schema": "z502-firmware-target/1",
+  "model": "Z50II",
+  "firmware": "C1.03",
+  "zplugin": {
+    "vendor": "Nikon",
+    "model": "Z50II",
+    "firmware": "0x00010003",
+    "region": 1
+  },
+  "eg": {
+    "filename": "eg2295_0103d0.bi",
+    "size": 80017781,
+    "base_va": "0x40160000",
+    "sha256": "824b1cfbaca58e29351bf997eb385bc04eb84da8006074968dff5764dd7ef7a8",
+    "env": "Z502_STOCK_EG",
+    "default_paths": [
+      "firmware/eg2295_0103d0.bi",
+      "eg2295_0103d0.bi"
+    ]
+  },
+  "layout": {
+    "cave_va": "0x401b0000",
+    "cave_bytes": 65536,
+    "hook_region_va": "0x401b0000",
+    "hook_region_bytes": 256,
+    "payload_va": "0x401b0100",
+    "payload_limit_bytes": 65280,
+    "note": "stock zero run 0x401a0000..0x401fffff; this project owns 0x401b0000..0x401bffff. Do not stack with legacy z502 plugins (they also use 0x401b0000+)."
+  },
+  "ram": {
+    "gate_state_va": "0x0a0340bf28",
+    "gate_state_size": 51,
+    "gate_state_note": "M1 candidate: unused TEXT_INIT slot 0xC0. Prior z502 docs list 0xC0/0xC1 as untouched by stock (max stock slot 94). RAM-only, not power-persistent; verify on hardware."
+  }
+}

@@ -1,0 +1,158 @@
+<p align="right"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
+
+# z502-patch — Modular Native-Menu Firmware Patch Suite for Nikon Z50II (C1.03)
+
+> **Unofficial open-source research project.** Not affiliated with or endorsed by Nikon Corporation.
+> **Strictly NO Nikon firmware images, NO encryption/signing keys, and NO decryption or anti-circumvention tools are included or provided.** See [NOTICE.md](NOTICE.md).
+
+`z502-patch` is a clean-room, 4-layer static firmware patch toolchain and pure read-only (`0 B .data`, `0 B .bss`) AArch64 runtime for the **Nikon Z50II (Firmware C1.03)**, modeled on `Wayne-u/z52-patch`. All user-facing features integrate directly into **native Nikon on-camera menus** with power-cycle persistence (`0x0F0B`, CRC-8 protected) and are verified offline via real AArch64 **Unicorn CPU emulation** before packaging into SAPLUGIN v6 `.zplugin` files.
+
+---
+
+## Feature Overview & Verification Status
+
+| Feature | Native On-Camera Menu Location | Capabilities | Verification Status |
+| --- | --- | --- | --- |
+| **Native Multi-Domain UI Engine + Firmware Version Badge** (`fwver` + `menu_kit`) | `Setup Menu -> Firmware version (0x2EB)` + native rows across `Photo (0x01A)`, `Setup (0x297)`, `Camera Sounds (0x2D3)` | Renders `[CF] Z502 C1.03 Menu` on `0x2EB`; domain-isolated leaf sub-pages (`0x0BC`, `0x114`, `0x23F`, `0x2D5`) with Latin font matching & `is_visible_fn` auto-hide | **Hardware-verified on Z50II C1.03** |
+| **Custom Electronic Shutter Sound Pro** (`shutter_sound`) | `Setup Menu -> Camera sounds (0x2D3 -> 0x2D5)` | 4 built-in sounds (`Stock`, `Leica M`, `Classic DSLR`, `Film SLR`) + up to **14 named SD card `.wav` files** (`A:\CUSTOM_SOUND\` or root `A:\`, lag-free UI-thread scan, auto-hiding `SD Sounds 6-14` bank), **independent Shutter Volume (`Level 1–5`)**, **instant 1-shot live preview** (Silent-mode aware), 48 kHz stereo/mono + 8–96 kHz integer resampling, power-cycle persistence | **Hardware-verified on Z50II C1.03** |
+| **C15 / C30 14-bit RAW Pre-Release Capture** (`raw_precapture`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `RAW recording` | Toggle **`Pre-Release RAW`**: `ON (C15/C30 NEF)` outputs 15/30 fps 14-bit TicoRAW HE `.NEF` with full playback zoom previews & native Adobe Camera Raw support; `OFF (Stock JPEG)` restores stock JPEG immediately without reboot. Power-cycle persistent. | **Upstream A2 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
+| **Smooth Battery Percentage & Voltage HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the 5-bar battery icon across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Percent (%)`** (`85%`, `100%`) or live **`Voltage (V)`** (`7.8V`), with dark/light/warm theme & `<6.5V` red alert. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Upstream v18 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
+
+---
+
+## Prebuilt Releases (`releases/v1.0.0-c103/`)
+
+Every `.zplugin` in [`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md) is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
+
+- **`Z50II-C103-shutter_sound.zplugin`** (`48,297 B`, **Hardware-verified**): Standalone Custom Shutter Sound Pro (independent volume, 14 named SD WAVs, instant preview) + `0x2EB` firmware badge.
+- **`Z50II-C103-combo.zplugin`** (`70,508 B`, **3-in-1 Unified Build**): Combines **Custom Shutter Sound Pro** + **C15/C30 Pre-Release RAW** + **Smooth Battery %/V HUD** + **3-menu Native UI** inside a single 64 KiB code cave (`64,240 B` payload, 16 NOR units).
+
+---
+
+## Flashing Tutorial & Safety Rules
+
+> [!CAUTION]
+> **READ EVERY WARNING BEFORE FLASHING!**
+> 1. **Exact Firmware Version Required**: Only for **Nikon Z50II running stock Firmware C1.03**. Do NOT flash onto any other model or firmware version.
+> 2. **NEVER Stack Plugins**: Flashing a new `.zplugin` on top of an already-active plugin can brick or hang the camera. **Always click `Revert` in ZFlashKit first** and confirm the camera returns to clean stock (`state=empty`) before flashing any new `.zplugin`.
+> 3. **Full Battery**: Ensure battery charge is above 50% before flashing or reverting.
+> 4. **Unplug USB Before Shooting**: While connected to a computer over USB/PTP (especially macOS), Nikon locks the shutter release. Always disconnect USB and power-cycle the camera before testing shooting or menus.
+> 5. **At Your Own Risk**: Modifying SPI NOR flash carries inherent risk. See [NOTICE.md](NOTICE.md).
+
+### Step-by-Step Flashing Guide (via ZFlashKit / SAPP)
+
+1. **Check camera firmware version**: On your Z50II, open `Setup Menu -> Firmware version` and confirm it reads **`C 1.03`**.
+2. **Prepare ZFlashKit**: Obtain the external flashing tool [ZFlashKit](https://github.com/AnyZcam/ZFlashKit) (`anyz.cam`) and prepare your camera's SAPP access following ZFlashKit's official instructions.
+3. **Revert any previous patch (MANDATORY)**:
+   - Connect your Z50II to ZFlashKit.
+   - If any plugin is currently installed, click **`Revert`** first, wait for completion, and verify status is clean (`empty`).
+4. **Flash `.zplugin`**:
+   - Select either `Z50II-C103-combo.zplugin` (3-in-1) or `Z50II-C103-shutter_sound.zplugin` (shutter sound only).
+   - Verify its SHA-256 against [`releases/v1.0.0-c103/SHA256SUMS.txt`](releases/v1.0.0-c103/SHA256SUMS.txt).
+   - Flash via ZFlashKit and wait until write & read-back verification finishes 100%.
+5. **Disconnect & Reboot**:
+   - Power off the camera, **unplug the USB cable**, and power it back on.
+   - Open `Setup Menu -> Firmware version` — you should see **`[CF] Z502 C1.03 Menu`** at the bottom row.
+
+### Using Custom SD Card Shutter WAVs
+
+1. Create a folder named **`CUSTOM_SOUND`** in the root of your SD card (e.g., `SD:/CUSTOM_SOUND/`). *(If `CUSTOM_SOUND` does not exist or has no `.wav` files, the camera automatically falls back to scanning the SD card root.)*
+2. Copy up to **14 standard PCM `.wav` files** into `CUSTOM_SOUND/`:
+   - Supported formats: **16-bit uncompressed PCM (`audio_fmt=1`)**, **mono or stereo**, **8 kHz – 96 kHz** (automatically resampled to 48 kHz stereo in memory, up to ~1.02 seconds).
+   - macOS AppleDouble hidden files (`._*.wav`) and subdirectories are automatically ignored.
+   - Use short, clean ASCII filenames (e.g., `Leica_M11.wav`, `Hasselblad.wav`, `Nikon_F3.wav`) — the exact filename appears directly in the native Nikon menu!
+3. On camera, open **`Setup Menu -> Camera sounds`**:
+   - **`Shutter Sound`**: choose built-in presets or SD WAVs `#1–#5` (instant preview plays on selection unless Silent photography is ON).
+   - **`SD Sounds 6-14`**: automatically hidden when ≤ 5 WAVs are on the card; appears automatically when 6–14 WAVs are present.
+   - **`Shutter Volume`**: independent `Level 1` – `Level 5 (Max)` with instant preview.
+
+### Using Pre-Release RAW & Battery HUD (`combo` build)
+
+- **Pre-Release RAW**: Open `Photo Shooting Menu -> Pre-Release RAW` (right below `RAW recording`). Default is **`ON (C15/C30 NEF)`**. Switch release mode to **`C15`** or **`C30`** (with Custom Setting `d3` Pre-release burst enabled) to capture 14-bit HE `.NEF` files. Switch to **`OFF (Stock JPEG)`** anytime for stock JPEG bursts.
+- **Battery HUD**: Smooth percentage (`85%`, `100%`) appears automatically on Photo & Video LCD/EVF. Open `Setup Menu -> Battery HUD` (right below `Battery info`) to switch between **`Percent (%)`** and **`Voltage (V)`**.
+- **Persistence**: All settings (`Shutter Sound`, `Shutter Volume`, `Pre-Release RAW`, `Battery HUD`) are automatically saved when you turn the camera off normally (powered by Nikon's native `0x0F0B` save flow).
+
+### Returning to Stock / Recovery
+
+- To uninstall cleanly: connect to ZFlashKit and click **`Revert`**.
+- Because `z502-patch` never modifies the camera bootloader, recovery via ZFlashKit `Revert` remains available if you ever need to restore factory state.
+
+---
+
+## Architecture
+
+```text
+z502-patch/
+├── patch.py                      CLI builder (--list / --check / --dry-run / --build / --preset)
+├── firmware/z50ii_c103/          Layer 1: Z50II C1.03 verified anchors, menu catalog & layout
+│   ├── package.json              Stock EG fingerprint (SHA-256) & cave layout
+│   ├── symbols.py                Python-side verified addresses, hooks & UI metadata
+│   ├── fw_api.h                  C-side header (unit-tested to match symbols.py)
+│   └── menu_catalog.py           5 native parent menus + 4 isolated leaf sub-pages + 0x2EB
+├── z502patch/                    Layer 2: Target-agnostic host builder & verifier
+│   ├── image.py                  Dual-segment (.text/.rodata + .data) checked patch image
+│   ├── hooks.py                  AArch64 BL encoders (`call_tail` & `direct_bl`)
+│   ├── linker.py                 Freestanding clang + lld fixed-VA linker (-ffixed-x18, pure-RO)
+│   ├── menu_gen.py               Data-driven native menu table & trampoline generator
+│   ├── builder.py                Feature resolution, cave allocation & build pipeline
+│   ├── verify.py                 Independent whitelist, branch & zplugin replay verifier
+│   └── zplugin.py                SAPLUGIN v6 differential encoder & CRC-checked replay
+├── runtime/                      Layer 3: Pure-RO freestanding camera runtime (zero libc)
+│   ├── z502_gate.{c,h}           10 Hz CaptureService tick, ABI v3 state & boot/wake clear
+│   ├── z502_persist.{c,h}        0x0F0B CRC-8 persistent settings storage
+│   ├── z502_menu_kit.{c,h}       Generic multi-domain native Nikon menu & font engine
+│   └── z502_fwver.{c,h}          Setup -> Firmware Version (0x2EB) status line
+├── features/                     Layer 4: Modular declarative features
+│   ├── audio/shutter_sound/      Custom Shutter Sound Pro (4 presets + 14 SD WAVs + Vol + Preview)
+│   ├── photo/raw_precapture/     C15/C30 14-bit TicoRAW HE Pre-Release Capture + Photo Menu toggle
+│   ├── display/battery_pct/      All-profile Smooth Battery %/V HUD + Setup Menu selector
+│   └── ui/fwver/                 Firmware Version status line
+├── tests/                        8 offline & Unicorn AArch64 emulation test suites
+└── docs/reference/               Hardware verification records & reverse-engineering notes
+```
+
+---
+
+## Building from Source
+
+### Prerequisites
+
+- Python 3.10+ (with `unicorn` and `capstone` for running the AArch64 emulation test suite)
+- `clang` supporting `--target=aarch64-none-elf` (e.g., Apple Xcode Clang or LLVM)
+- `rust-lld` or `ld.lld` (set `$Z502_LLD` if not on default `PATH`)
+- Your own legally obtained stock Z50II C1.03 EG binary (`eg2295_0103d0.bi`, `80,017,781 B`, SHA-256 `824b1cfbaca58e29351bf997eb385bc04eb84da8006074968dff5764dd7ef7a8`). **Not supplied by this repo.**
+
+### Commands
+
+```bash
+export Z502_STOCK_EG=/path/to/eg2295_0103d0.bi
+
+# Inspect available features and presets
+python3 patch.py --list
+
+# Verify stock EG fingerprint and anchor pre-images
+python3 patch.py --check
+
+# Build the 3-in-1 unified combo .zplugin (Shutter Sound Pro + Pre-Release RAW + Battery HUD)
+python3 patch.py --preset combo --build
+
+# Or build individual presets: shutter_sound | raw_precapture | battery_pct | gate_only
+python3 patch.py --preset shutter_sound --build
+
+# Run the complete offline + Unicorn AArch64 test suite
+python3 tests/test_framework.py
+python3 tests/test_menu_catalog.py
+python3 tests/test_menu_kit.py
+python3 tests/test_shutter_sound.py
+python3 tests/test_raw_precapture.py
+python3 tests/test_battery_pct.py
+python3 tests/test_gate_unicorn.py
+python3 tests/test_loader.py
+```
+
+---
+
+## Acknowledgements & Legal Notice
+
+- Licensed under **`AGPL-3.0-or-later`** ([LICENSE](LICENSE)).
+- Full compliance boundaries, anti-circumvention notice, and upstream acknowledgements (`Wayne-u/z52-patch`, `Z50IItset/z502-precapture-c103`, `AnyZcam/ZFlashKit`, `RdWing/z63patch`, `PIPA12344/z8-card-wav`, `QHXWL/zf-burst-precapture`, `Make-Z63-Great-Again/Z63-Ultra`, `Ran-ying`, `XinmiaoZhao/NikonFirmwarePatch`) are documented in **[NOTICE.md](NOTICE.md)**.

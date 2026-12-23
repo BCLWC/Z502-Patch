@@ -1,0 +1,99 @@
+"""Feature registry, canonical FEATURE_ORDER, presets, and conflict-checked dependency resolver.
+
+Modeled after z52-patch's features/__init__.py. M1 registers only `gate`;
+new features are added as modules under features/<domain>/<name>/feature.py.
+"""
+from __future__ import annotations
+
+from z502patch.builder import Feature
+
+from .audio.shutter_sound.feature import ShutterSoundFeature
+from .core.gate.feature import GateFeature
+from .core.loader.feature import LoaderFeature
+from .core.official_map_probe.feature import OfficialMapProbeFeature
+from .core.persist_probe.feature import PersistProbeFeature
+from .display.battery_pct.feature import BatteryPctFeature
+from .photo.raw_precapture.feature import RawPrecaptureFeature
+from .ui.fwver.feature import FwVerFeature
+
+ALL_FEATURES: tuple[type[Feature], ...] = (
+    GateFeature,
+    FwVerFeature,
+    LoaderFeature,
+    ShutterSoundFeature,
+    RawPrecaptureFeature,
+    BatteryPctFeature,
+    PersistProbeFeature,
+    OfficialMapProbeFeature,
+)
+
+FEATURE_ORDER: tuple[str, ...] = tuple(cls.name for cls in ALL_FEATURES)
+REGISTRY: dict[str, type[Feature]] = {cls.name: cls for cls in ALL_FEATURES}
+
+PRESETS: dict[str, tuple[str, ...]] = {
+    "gate_only": ("gate",),  # minimal static gate (10 Hz periodic tick + boot clear + persist helper; no SD I/O)
+    "fwver_only": ("gate", "fwver"),  # minimal UI smoke build: gate + Firmware Version (0x2EB) status line
+    "shutter_sound": ("gate", "fwver", "shutter_sound"),  # static shutter sound + native Camera Sounds (0x2D3->0x2D5) menu + 0x2EB badge
+    "raw_precapture": ("gate", "fwver", "raw_precapture"),  # static C15/C30 14-bit RAW pre-capture + native Photo menu (0x01A->0x0BC) + 0x2EB badge
+    "battery_pct": ("gate", "fwver", "battery_pct"),  # smooth Battery %/V HUD + native Setup menu (0x297->0x2D5) + 0x2EB badge
+    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"),  # unified 3-in-1 build: Photo (RAW pre-capture) + Setup (Battery HUD + Shutter Sound Pro) + 0x2EB badge
+    "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
+    "full": ("gate", "loader"),  # placeholder until concrete features are ported
+    "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader
+    "persist_probe": ("gate", "persist_probe"),  # diagnostic-only experiment (no loader; uses aux0/aux1)
+    # Explicit experimental diagnostic; never part of base/full/loader. It maps
+    # one heap page as executable, calls an 8-byte function, then unmaps it.
+    "official_map_probe": ("gate", "official_map_probe"),
+}
+
+
+def resolve_features(
+    requested: list[str],
+    *,
+    registry: dict[str, type[Feature]] | None = None,
+    feature_order: tuple[str, ...] | None = None,
+) -> list[Feature]:
+    """Expand requires, reject conflicts/cycles/unknown names, emit canonical order."""
+    reg = registry if registry is not None else REGISTRY
+    order = feature_order if feature_order is not None else tuple(reg.keys())
+    rank = {name: i for i, name in enumerate(order)}
+
+    selected: set[str] = set()
+    visiting: set[str] = set()
+
+    def expand(name: str) -> None:
+        if name in selected:
+            return
+        if name in visiting:
+            raise ValueError(f"Circular feature dependency involving '{name}'")
+        if name not in reg:
+            raise ValueError(f"Unknown feature '{name}'. Available: {', '.join(reg)}")
+        visiting.add(name)
+        for dep in reg[name].requires:
+            expand(dep)
+        visiting.remove(name)
+        selected.add(name)
+
+    for name in requested:
+        expand(name)
+
+    for name in sorted(selected, key=lambda n: rank.get(n, len(rank))):
+        for conflict in reg[name].conflicts:
+            if conflict in selected:
+                raise ValueError(f"Conflicting features selected: '{name}' conflicts with '{conflict}'")
+
+    ordered: list[str] = []
+    emitted: set[str] = set()
+
+    def emit(name: str) -> None:
+        if name in emitted:
+            return
+        for dep in sorted(reg[name].requires, key=lambda n: rank.get(n, len(rank))):
+            emit(dep)
+        emitted.add(name)
+        ordered.append(name)
+
+    for name in sorted(selected, key=lambda n: rank.get(n, len(rank))):
+        emit(name)
+
+    return [reg[name]() for name in ordered]

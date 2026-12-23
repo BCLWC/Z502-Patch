@@ -1,0 +1,62 @@
+#ifndef Z502_PERSIST_H
+#define Z502_PERSIST_H
+
+#include "fw_api.h"
+
+/* ---------------------------------------------------------------------------
+ * Stage-1 minimal SNOR persistence helper for settings item 0x0F0B.
+ *
+ * Word1 = RAM mirror of item 0x0F0B at FW_PERSIST_WORD1_CAND_VA
+ * (0x0a03e6a1c4). Hardware-verified on Z50II C1.03 (persist_probe experiment):
+ * the stock normal power-off flow saves and restores the FULL 32-bit cell, so
+ * writing the RAM mirror is enough; an explicit flush call is NOT required for
+ * persistence across a normal power cycle.
+ *
+ * Layout of the 32-bit word (same as z52-patch persist format, verified here):
+ *   bits  0.. 7 : stock Nikon setting byte (preserved; never modified by us)
+ *   bits  8..23 : 16-bit payload:
+ *                   bits 13..15 = magic 0xA000 (101b)
+ *                   bits  0..12 = 13-bit field payload
+ *   bits 24..31 : CRC-8 (poly 0x07) over the 16-bit payload (2 bytes, LE order)
+ *
+ * Word1 field allocation (13 bits):
+ *   bit  0      Z502_PERSIST_F_GATE_OFF       reserved: request gate pass-through.
+ *   bit  1      Z502_PERSIST_BATT_MODE        battery HUD format (0=Percent %, default; 1=Voltage V)
+ *   bits 2..3   Z502_PERSIST_SHUTTER_MODE     shutter_sound mode low 2 bits (0..3)
+ *   bit  4      Z502_PERSIST_SHUTTER_CFG      1 once user explicitly selected a mode (0 -> default Leica)
+ *   bits 5..7   Z502_PERSIST_SHUTTER_HI       shutter_sound mode high 3 bits (5-bit mode 0..31: 4..17=14 SD WAVs)
+ *   bits 8..10  Z502_PERSIST_SHUTTER_VOL      shutter volume (0=default 5, 1..5=Level 1..5)
+ *   bit  11     Z502_PERSIST_PRECAP_RAW       C15/C30 Pre-Release RAW enable (0=OFF, 1=ON)
+ *   bit  12     Z502_PERSIST_PRECAP_CFG       1 once user explicitly toggled Pre-Release RAW (0 -> default ON)
+ *
+ * Word2 (item 0x0F20 mirror, FW_PERSIST_WORD2_CAND_VA) is NOT implemented here
+ * (not hardware-verified yet).
+ * ------------------------------------------------------------------------- */
+#define Z502_PERSIST_WORD1_VA           FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
+#define Z502_PERSIST_MAGIC_MASK         0xE000u
+#define Z502_PERSIST_MAGIC_VAL          0xA000u
+#define Z502_PERSIST_F_GATE_OFF_SHIFT   0u
+#define Z502_PERSIST_F_GATE_OFF_MASK    0x1u
+#define Z502_PERSIST_BATT_MODE_SHIFT    1u
+#define Z502_PERSIST_BATT_MODE_MASK     0x1u
+#define Z502_PERSIST_SHUTTER_SHIFT      2u
+#define Z502_PERSIST_SHUTTER_MASK       0x3u
+#define Z502_PERSIST_SHUTTER_CFG_SHIFT  4u
+#define Z502_PERSIST_SHUTTER_CFG_MASK   0x1u
+#define Z502_PERSIST_SHUTTER_HI_SHIFT   5u
+#define Z502_PERSIST_SHUTTER_HI_MASK    0x7u
+#define Z502_PERSIST_SHUTTER_VOL_SHIFT  8u
+#define Z502_PERSIST_SHUTTER_VOL_MASK   0x7u
+#define Z502_PERSIST_PRECAP_RAW_SHIFT   11u
+#define Z502_PERSIST_PRECAP_RAW_MASK    0x1u
+#define Z502_PERSIST_PRECAP_CFG_SHIFT   12u
+#define Z502_PERSIST_PRECAP_CFG_MASK    0x1u
+
+unsigned int z502_persist_crc8_16(unsigned int payload);
+int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);
+unsigned int z502_persist_encode_word(unsigned int old_word, unsigned short payload);
+int          z502_persist_read_word1(unsigned short *out_payload);
+unsigned int z502_persist_get_field(unsigned int shift, unsigned int mask, unsigned int default_val);
+void         z502_persist_set_field(unsigned int shift, unsigned int mask, unsigned int val);
+
+#endif /* Z502_PERSIST_H */
