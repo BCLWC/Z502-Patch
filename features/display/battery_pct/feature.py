@@ -80,8 +80,11 @@ class BatteryPctFeature(Feature):
             MenuItemSpec(
                 id="battery_pct",
                 title="Battery HUD",
+                title_zh="电量显示",
                 options=("Percent (%)", "Voltage (V)"),
+                options_zh=("百分比 (%)", "电压 (V)"),
                 short_options=("%", "V"),
+                short_options_zh=("%", "V"),
                 get_fn="z502_battery_pct_menu_get",
                 pick_fn="z502_battery_pct_menu_pick",
                 after_stock_row=40,  # directly beneath Battery info in Setup Menu (0x297)

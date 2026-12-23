@@ -36,6 +36,8 @@ extern void     fw_ui_prop_set(uint32_t prop_id, uint32_t val);
 extern uint32_t fw_ui_fwver_is_update(uint32_t flag_id);
 extern void    *fw_ui_row_value(void *window, uint32_t item_id, uint32_t child_wid);
 extern void     fw_ui_text_store(const char *text, uint32_t slot, uint32_t style);
+extern void     fw_ui_text_store_u16(const uint16_t *text_u16, uint32_t slot, uint32_t style);
+extern void     fw_ui_text_store_utf8(const char *text_utf8, uint32_t slot, uint32_t style);
 extern void     fw_ui_widget_set_text_mode(void *widget, uint32_t mode, uint32_t id);
 extern void     fw_ui_text_bind(void *widget, uint32_t slot);
 extern void    *fw_ui_widget_find(uint32_t wid, void *wlist);

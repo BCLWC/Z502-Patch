@@ -35,8 +35,11 @@ struct z502_nav {
 /* Static read-only descriptor generated per MenuItemSpec in gen/z502_menu_gen.h */
 typedef struct z502_menu_item_desc {
     const char         *title;
+    const char         *title_zh;
     const char *const  *options;
+    const char *const  *options_zh;
     const char *const  *short_options;
+    const char *const  *short_options_zh;
     uint32_t            option_count;
     uint32_t            kind;
     uint32_t            target;

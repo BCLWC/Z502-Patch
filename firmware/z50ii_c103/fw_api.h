@@ -135,6 +135,7 @@
 #define FW_MENU_CHEVRON_WIDGET          0x4AB1u
 #define FW_MENU_BADGE_WIDGET            0x4AB4u         /* Z50II 0x18A badge widget (Z5 II was 0x4B1D) */
 #define FW_LANG_EN                      1u
+#define FW_LANG_ZH                      8u              /* Simplified Chinese UI language index */
 #define FW_MENU_REF_LABEL_ID            1269u           /* 0x04F5 "Video file type" font reference */
 #define FW_TEXT_STYLE_TITLE             3u
 #define FW_TEXT_STYLE_LABEL             4u
@@ -181,6 +182,8 @@
 #define FW_FN_UI_FWVER_IS_UPDATE        0x403F5138ULL
 #define FW_FN_UI_ROW_VALUE              0x405186A0ULL
 #define FW_FN_UI_TEXT_STORE             0x403FB99CULL
+#define FW_FN_UI_TEXT_STORE_U16         0x403FBAD4ULL
+#define FW_FN_UI_TEXT_STORE_UTF8        0x403FBBC8ULL
 #define FW_FN_UI_WIDGET_SET_TEXT_MODE   0x403FF35CULL
 #define FW_FN_UI_TEXT_BIND              0x403FF5C4ULL
 #define FW_FN_UI_WIDGET_FIND            0x403A44E0ULL

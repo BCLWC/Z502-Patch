@@ -292,7 +292,9 @@ class FW_FUNCS:
     UI_PROP_SET = 0x403F5154              # void (prop_id, val)
     UI_FWVER_IS_UPDATE = 0x403F5138       # uint32_t (flag_id): 0x111 non-zero on update confirm
     UI_ROW_VALUE = 0x405186A0             # void *(window, item_id, child_widget_id)
-    UI_TEXT_STORE = 0x403FB99C            # void (text, slot, style)
+    UI_TEXT_STORE = 0x403FB99C            # void (const char *ascii, uint32_t slot, uint32_t style)
+    UI_TEXT_STORE_U16 = 0x403FBAD4        # void (const uint16_t *u16, uint32_t slot, uint32_t style)
+    UI_TEXT_STORE_UTF8 = 0x403FBBC8       # void (const char *utf8, uint32_t slot, uint32_t style) -> UTF-16LE slot
     UI_WIDGET_SET_TEXT_MODE = 0x403FF35C  # void (widget, mode, id)
     UI_TEXT_BIND = 0x403FF5C4             # void (widget, slot)
     UI_WIDGET_FIND = 0x403A44E0           # void *(widget_id, wlist)

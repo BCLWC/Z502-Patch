@@ -144,6 +144,9 @@ class MenuItemSpec:
     category: str = "setup"
     target: str = "camera_sounds"
     short_options: tuple[str, ...] = ()
+    title_zh: str | None = None
+    options_zh: tuple[str, ...] = ()
+    short_options_zh: tuple[str, ...] = ()
     on_open_fn: str | None = None
     get_option_count_fn: str | None = None
     is_visible_fn: str | None = None
@@ -164,6 +167,16 @@ class MenuItemSpec:
             _require(
                 len(self.short_options) == len(self.options),
                 f"MenuItemSpec '{self.id}' short_options length mismatch",
+            )
+        if self.options_zh:
+            _require(
+                len(self.options_zh) == len(self.options),
+                f"MenuItemSpec '{self.id}' options_zh length mismatch",
+            )
+        if self.short_options_zh:
+            _require(
+                len(self.short_options_zh) == len(self.options),
+                f"MenuItemSpec '{self.id}' short_options_zh length mismatch",
             )
         if self.kind == "toggle":
             _require(len(self.options) == 2, f"MenuItemSpec '{self.id}' toggle must have 2 options")
@@ -218,17 +231,22 @@ def allocate_menu_items(
             next_item_id = opt_base + len(spec.options)
 
         short_opts = list(spec.short_options) if spec.short_options else list(spec.options)
+        opts_zh = list(spec.options_zh) if spec.options_zh else []
+        sopts_zh = list(spec.short_options_zh) if spec.short_options_zh else []
         allocated.append(
             {
                 "index": idx,
                 "id": spec.id,
                 "title": spec.title,
+                "title_zh": spec.title_zh,
                 "kind": spec.kind,
                 "category": spec.category,
                 "target": spec.target,
                 "sub_domain": meta["sub_domain"],
                 "options": list(spec.options),
+                "options_zh": opts_zh,
                 "short_options": short_opts,
+                "short_options_zh": sopts_zh,
                 "after_stock_row": spec.after_stock_row,
                 "reused_stock_row": reused_stock_row,
                 "parent_item_id": parent_id,
@@ -353,7 +371,7 @@ def generate_menu_tables_header(
         f"#define Z502_MENU_ITEM_COUNT      {len(allocated)}u",
         f"#define Z502_SLOT_SUB_TITLE       {MENU_SLOT_SUB_TITLE}u",
         f"#define Z502_SLOT_SUB_OPT_BASE    {MENU_SLOT_SUB_OPT_BASE}u",
-        f"#define Z502_MENU_SLOT_FONT_FIRST {MENU_SLOT_SUB_OPT_BASE}u",
+        f"#define Z502_MENU_SLOT_FONT_FIRST {MENU_SLOT_SUB_TITLE}u",
         f"#define Z502_MENU_SLOT_FONT_LAST  {MENU_SLOT_MAX}u",
     ]
     for target in MENU_VALID_TARGETS:
@@ -543,6 +561,16 @@ def generate_menu_tables_header(
         for sopt in item["short_options"]:
             lines.append(f"    {json.dumps(sopt)},")
         lines.append("};")
+        if item["options_zh"]:
+            lines.append(f"static const char *const z502_menu_opt_labels_zh_{idx}[{n_opt}] = {{")
+            for opt in item["options_zh"]:
+                lines.append(f"    {json.dumps(opt, ensure_ascii=False)},")
+            lines.append("};")
+        if item["short_options_zh"]:
+            lines.append(f"static const char *const z502_menu_short_labels_zh_{idx}[{n_opt}] = {{")
+            for sopt in item["short_options_zh"]:
+                lines.append(f"    {json.dumps(sopt, ensure_ascii=False)},")
+            lines.append("};")
 
     lines.extend([
         "",
@@ -551,11 +579,17 @@ def generate_menu_tables_header(
     ])
     for item in allocated:
         idx = item["index"]
+        title_zh_expr = json.dumps(item["title_zh"], ensure_ascii=False) if item["title_zh"] else "NULL"
+        opts_zh_expr = f"z502_menu_opt_labels_zh_{idx}" if item["options_zh"] else "NULL"
+        sopts_zh_expr = f"z502_menu_short_labels_zh_{idx}" if item["short_options_zh"] else "NULL"
         lines.extend([
             "    {",
             f"        .title             = {json.dumps(item['title'])},",
+            f"        .title_zh          = {title_zh_expr},",
             f"        .options           = z502_menu_opt_labels_{idx},",
+            f"        .options_zh        = {opts_zh_expr},",
             f"        .short_options     = z502_menu_short_labels_{idx},",
+            f"        .short_options_zh  = {sopts_zh_expr},",
             f"        .option_count      = {len(item['options'])}u,",
             f"        .kind              = {MENU_KIND_CODES[item['kind']]},",
             f"        .target            = {MENU_TARGET_CODES[item['target']]},",

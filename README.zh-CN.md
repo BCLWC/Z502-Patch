@@ -13,19 +13,22 @@
 
 | 功能模块 | 机内原生菜单入口 | 功能说明 | 验证状态 |
 | --- | --- | --- | --- |
-| **原生多域菜单引擎 + 固件版本状态行**（`fwver` + `menu_kit`） | `设定菜单 -> 固件版本 (0x2EB)` + 照片 (`0x01A`) / 设定 (`0x297`) / 照相机声音 (`0x2D3`) | `0x2EB` 底行显示 `[CF] Z502 C1.03 Menu`；支持按菜单域隔离的原生子页（`0x0BC`/`0x114`/`0x23F`/`0x2D5`）、拉丁字体对齐与动态隐藏 | **Z50II C1.03 真机已验证** |
+| **原生多域中英双语菜单引擎 + 固件版本状态行**（`fwver` + `menu_kit`） | `设定菜单 -> 固件版本 (0x2EB)` + 照片 (`0x01A`) / 设定 (`0x297`) / 照相机声音 (`0x2D3`) | `0x2EB` 底行显示 `[CF] Z502 C1.03 Menu`；支持按菜单域隔离的原生子页、**随系统语言自动切换简体中文 / 英文**（复用原厂 `0x403FBBC8` UTF-8→UTF-16LE 与原厂中文字体 `face=2`，零外挂字库）与动态隐藏 | **英文菜单已真机验证；简体中文双语模式已通过 Unicorn 仿真** |
 | **自定义电子快门声 Pro**（`shutter_sound`） | `设定菜单 -> 照相机声音 (0x2D3 -> 0x2D5)` | 4 档内置音色（`Stock` / `Leica M` / `Classic DSLR` / `Film SLR`）+ 最多 **14 个 SD 卡实名 `.wav` 文件**（优先扫 `CUSTOM_SOUND` 回退根目录，零卡顿 UI 线程按需扫描，超 5 个自动展开 `SD Sounds 6-14`）、**独立 5 档快门音量（`Level 1–5`）**、**切换即时试听**（静音模式自动抑制）、支持 16-bit PCM 单/双声道及 8–96 kHz 自动整数重采样、断电记忆 | **Z50II C1.03 真机已验证** |
 | **C15 / C30 14-bit RAW 预拍摄 + 预拍时长扩展 (`V1.2`)**（`raw_precapture`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 两项原生开关：**`Pre-Release RAW`**（`ON (C15/C30 NEF)` 输出 15/30 fps 14-bit TicoRAW HE `.NEF`，含完整机内放大预览与 ACR 原生直开；`OFF` 即时恢复原厂 JPEG）+ **`Pre-Release Burst`**（`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`，C60/C120 原厂透传），持久化至 `0x0F0B` & `0x0F20` | **A2 V1.1 核心已真机验证；V1.2 扩展时长与合体包已通过 Unicorn 仿真（待实机压测复核）** |
 | **平滑电量百分比 / 电压 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模原电池位替换为 EMA + 迟滞平滑 **`Percent (%)`**（`85%`、`100%`）或实时 **`Voltage (V)`**（`7.8V`），保留深浅背景/暖光配色与 `<6.5V` 红字低电告警；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **上游 v18 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
 
 ---
 
-## 预编译发布包（`releases/v1.1.0-c103/` & `releases/v1.0.0-c103/`）
+## 预编译发布包（最新版：`v1.2.0-c103`）
 
-[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md) 与 [`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md) 中的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
+`releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **`v1.1.0-c103/Z50II-C103-combo.zplugin`**（`74,892 B`，**最新全功能合体包**）：256 KiB 代码洞扩容（`68,552 B` 纯只读载荷，17 个 NOR 单元）+ `0x0F20` Word2 持久化 + **自定义快门声 Pro** + **C15/C30 RAW 预拍与时长扩展（`Stock / 2x / Max`）** + **平滑电量 %/V HUD**（共 6 项三域原生菜单）。
-- **`v1.0.0-c103/Z50II-C103-shutter_sound.zplugin`**（`48,297 B`，**真机已验证**）：独立自定义快门声 Pro 版（独立音量 + 14 个实名 SD WAV + 即时试听 + 固件版本标）。
+- **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)（最新版 — 原生菜单自动汉化版）**：
+  - `Z50II-C103-combo.zplugin`（`76,340 B`）：全功能合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示**）+ 自动中英双语原生菜单 + 256 KiB 代码洞 + `0x0F0B`/`0x0F20` 双槽持久化。
+  - `Z50II-C103-shutter_sound.zplugin`（`49,801 B`）：独立自定义快门声 Pro 汉化版。
+- **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**：256 KiB 代码洞扩容 + `Word2 (0x0F20)` 持久化 + V1.2 `Pre-Release Burst` 预拍时长三档开关（英文菜单，`Z50II-C103-combo.zplugin` `74,892 B`）。
+- **[`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md)**：首发版本（`Z50II-C103-shutter_sound.zplugin` `48,297 B` 真机已验证 + `Z50II-C103-combo.zplugin` `70,508 B`）。
 
 ---
 

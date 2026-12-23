@@ -1,0 +1,317 @@
+{
+  "name": "Z50II-C103-shutter_sound",
+  "stage": "static feature build: gate (10 Hz) + native UI menu (0x2EB + Camera Sounds 0x2D3->0x2D5) + shutter sound",
+  "target": "Z50II C1.03",
+  "preset": "shutter_sound",
+  "features": [
+    "gate",
+    "fwver",
+    "shutter_sound"
+  ],
+  "stock_sha256": "824b1cfbaca58e29351bf997eb385bc04eb84da8006074968dff5764dd7ef7a8",
+  "runtime": {
+    "payload_va": "0x401b0100",
+    "payload_bytes": 49208,
+    "hook_region_va": "0x401b0000",
+    "hook_region_used": 52,
+    "ram_bytes_declared": 155,
+    "symbols": {
+      "bind_target_rows": "0x401b4f1c",
+      "dma_next_frame": "0x401b3da8",
+      "dma_read_bytes": "0x401b3bf4",
+      "dma_reader_refill": "0x401b3cb8",
+      "k_dir_custom": "0x401b52b0",
+      "k_prefix_custom": "0x401b5153",
+      "k_prefix_root": "0x401b52c0",
+      "k_sub_page_va": "0x401bc118",
+      "k_z502_menu_items": "0x401bb518",
+      "k_z502_shutter_pcm_dslr": "0x401b7100",
+      "k_z502_shutter_pcm_film": "0x401b8f20",
+      "k_z502_shutter_pcm_leica": "0x401b52e0",
+      "k_z502_shutter_presets": "0x401b52c8",
+      "scan_wav_dir": "0x401b3718",
+      "set_sub_descriptor_for": "0x401b4a1c",
+      "shutter_apply_preset": "0x401b346c",
+      "shutter_apply_sd_slots": "0x401b2ce0",
+      "shutter_crc32_fast": "0x401b3f74",
+      "shutter_init_anchor_if_needed": "0x401b0d0c",
+      "shutter_load_sd_slot": "0x401b1e60",
+      "shutter_maybe_play_preview": "0x401b310c",
+      "shutter_needs_reapply": "0x401b2e80",
+      "shutter_restore_stock": "0x401b324c",
+      "shutter_scan_sd_catalog": "0x401b0eb8",
+      "shutter_select_mode_from_ui": "0x401b1380",
+      "shutter_sync_fw_controls": "0x401b3038",
+      "shutter_sync_slot_backups": "0x401b4030",
+      "sync_target_visibility": "0x401b4e74",
+      "z502_fwver_entry": "0x401b0af0",
+      "z502_gate_allows_features": "0x401b0160",
+      "z502_gate_boot_clear": "0x401b02c8",
+      "z502_gate_periodic_entry": "0x401b02f0",
+      "z502_gate_state_valid": "0x401b0100",
+      "z502_gate_tick": "0x401b0470",
+      "z502_menu_apply_font_slot": "0x401b463c",
+      "z502_menu_cam_sounds_entry": "0x401b41c0",
+      "z502_menu_cam_sounds_events": "0x401bb4d0",
+      "z502_menu_cam_sounds_refresh": "0x401b4268",
+      "z502_menu_cam_sounds_rows": "0x401bad40",
+      "z502_menu_events_item_0": "0x401bbab8",
+      "z502_menu_events_item_1": "0x401bbd68",
+      "z502_menu_events_item_2": "0x401bbf30",
+      "z502_menu_guard_custom": "0x401b4a90",
+      "z502_menu_guard_parent": "0x401b4a98",
+      "z502_menu_items_item_0": "0x401bb928",
+      "z502_menu_items_item_1": "0x401bbbd8",
+      "z502_menu_items_item_2": "0x401bbe50",
+      "z502_menu_ok_trans": "0x401bbf58",
+      "z502_menu_open_custom": "0x401b4cc4",
+      "z502_menu_open_item_0": "0x401b4cbc",
+      "z502_menu_open_item_1": "0x401b4e64",
+      "z502_menu_open_item_2": "0x401b4e6c",
+      "z502_menu_opt_labels_0": "0x401bb808",
+      "z502_menu_opt_labels_1": "0x401bbb00",
+      "z502_menu_opt_labels_2": "0x401bbdb0",
+      "z502_menu_opt_labels_zh_0": "0x401bb850",
+      "z502_menu_opt_labels_zh_2": "0x401bbdd8",
+      "z502_menu_pick_custom": "0x401b4a9c",
+      "z502_menu_refresh_all_texts": "0x401b4808",
+      "z502_menu_restore_stock_sub": "0x401b4994",
+      "z502_menu_set_label": "0x401b475c",
+      "z502_menu_set_value": "0x401b47b0",
+      "z502_menu_short_labels_0": "0x401bb898",
+      "z502_menu_short_labels_1": "0x401bbb48",
+      "z502_menu_short_labels_2": "0x401bbe00",
+      "z502_menu_short_labels_zh_0": "0x401bb8e0",
+      "z502_menu_short_labels_zh_1": "0x401bbb90",
+      "z502_menu_short_labels_zh_2": "0x401bbe28",
+      "z502_menu_sub_elements": "0x401bb6f8",
+      "z502_menu_sub_setup_entry": "0x401b4334",
+      "z502_menu_trans_item_0": "0x401baed0",
+      "z502_menu_trans_item_1": "0x401bb0d0",
+      "z502_menu_trans_item_2": "0x401bb2d0",
+      "z502_modules_tick": "0x401b5044",
+      "z502_persist_crc8_16": "0x401b05f4",
+      "z502_persist_decode_word": "0x401b06d8",
+      "z502_persist_encode_word": "0x401b07f0",
+      "z502_persist_get_field": "0x401b0904",
+      "z502_persist_get_field_w2": "0x401b0a08",
+      "z502_persist_read_word1": "0x401b08e8",
+      "z502_persist_read_word2": "0x401b09ec",
+      "z502_persist_set_field": "0x401b0964",
+      "z502_persist_set_field_w2": "0x401b0a68",
+      "z502_shutter_sound_menu_count": "0x401b1208",
+      "z502_shutter_sound_menu_get": "0x401b1264",
+      "z502_shutter_sound_menu_open": "0x401b0bf8",
+      "z502_shutter_sound_menu_option_label": "0x401b12a4",
+      "z502_shutter_sound_menu_pick": "0x401b1374",
+      "z502_shutter_sound_menu_short": "0x401b12e8",
+      "z502_shutter_sound_sd2_count": "0x401b16ac",
+      "z502_shutter_sound_sd2_get": "0x401b170c",
+      "z502_shutter_sound_sd2_open": "0x401b16a8",
+      "z502_shutter_sound_sd2_option_label": "0x401b175c",
+      "z502_shutter_sound_sd2_pick": "0x401b1838",
+      "z502_shutter_sound_sd2_short": "0x401b179c",
+      "z502_shutter_sound_sd2_visible": "0x401b156c",
+      "z502_shutter_sound_set_mode": "0x401b1910",
+      "z502_shutter_sound_tick": "0x401b195c",
+      "z502_shutter_sound_vol_get": "0x401b184c",
+      "z502_shutter_sound_vol_pick": "0x401b1884"
+    }
+  },
+  "abi": {
+    "magic": "0x5a353032",
+    "abi_version": 3,
+    "struct_size": 48,
+    "state_va": "0xa0340bf28",
+    "state_region_size": 51,
+    "flags": {
+      "CYCLIC": "0x1",
+      "DISABLED": "0x2"
+    },
+    "errors": {
+      "CYCLIC_FULL": 2,
+      "CYCLIC_REG": 3
+    }
+  },
+  "hooks": [
+    {
+      "site": "0x40f871e0",
+      "orig_word": "0x940091c8",
+      "orig_target": "0x40fab900",
+      "new_word": "0x97c8a388",
+      "new_target": "0x401b0000",
+      "feature": "gate",
+      "fn": "z502_gate_periodic_entry",
+      "fn_va": "0x401b02f0",
+      "wrapper_va": "0x401b0000",
+      "kind": "call_tail",
+      "purpose": "CaptureService 100 ms (10 Hz) task BL hook -> gate periodic dispatch (no shared table)"
+    },
+    {
+      "site": "0x40161168",
+      "orig_word": "0x97fffd84",
+      "orig_target": "0x40160778",
+      "new_word": "0x94013bae",
+      "new_target": "0x401b0020",
+      "feature": "gate",
+      "fn": "z502_gate_boot_clear",
+      "fn_va": "0x401b02c8",
+      "wrapper_va": "0x401b0020",
+      "kind": "call_tail",
+      "purpose": "early EL1 boot/warm-resume call site: wipe gate state for clean re-init (single-threaded)"
+    }
+  ],
+  "data_patches": [
+    {
+      "va": "0xa028efad0",
+      "size": 8,
+      "orig": "0x405b293c",
+      "new": "0x401b0af0",
+      "why": "fwver (0x2EB) entry -> z502_fwver_entry"
+    },
+    {
+      "va": "0xa028ccb28",
+      "size": 8,
+      "orig": "0x43c42988",
+      "new": "0x401bad40",
+      "why": "camera_sounds rows ptr -> z502_menu_cam_sounds_rows (9 rows)"
+    },
+    {
+      "va": "0xa028ccb30",
+      "size": 8,
+      "orig": "0x43c42a90",
+      "new": "0x401bb4d0",
+      "why": "camera_sounds events ptr -> z502_menu_cam_sounds_events (9 rows)"
+    },
+    {
+      "va": "0xa028ef1e8",
+      "size": 8,
+      "orig": "0x405b5cec",
+      "new": "0x401b41c0",
+      "why": "camera_sounds entry -> z502_menu_cam_sounds_entry"
+    },
+    {
+      "va": "0xa028ef208",
+      "size": 8,
+      "orig": "0x405b5d70",
+      "new": "0x401b4268",
+      "why": "camera_sounds refresh -> z502_menu_cam_sounds_refresh"
+    },
+    {
+      "va": "0xa028ccb38",
+      "size": 2,
+      "orig": "0x6",
+      "new": "0x9",
+      "why": "camera_sounds row count 6 -> 9"
+    },
+    {
+      "va": "0xa028ef238",
+      "size": 8,
+      "orig": "0x405b6028",
+      "new": "0x401b4334",
+      "why": "setup leaf sub-page 0x2d5 entry -> z502_menu_sub_setup_entry"
+    }
+  ],
+  "menu_items": [
+    {
+      "id": "shutter_sound",
+      "title": "Shutter Sound",
+      "target": "camera_sounds",
+      "sub_domain": "setup",
+      "parent_item_id": "0x4b00",
+      "opt_item_base": "0x4b01",
+      "label_slot": 280,
+      "value_slot": 281,
+      "options": [
+        "Stock (Nikon)",
+        "Leica M",
+        "Classic DSLR",
+        "Film SLR",
+        "SD WAV 1",
+        "SD WAV 2",
+        "SD WAV 3",
+        "SD WAV 4",
+        "SD WAV 5"
+      ]
+    },
+    {
+      "id": "shutter_sd_more",
+      "title": "SD Sounds 6-14",
+      "target": "camera_sounds",
+      "sub_domain": "setup",
+      "parent_item_id": "0x4b0a",
+      "opt_item_base": "0x4b0b",
+      "label_slot": 282,
+      "value_slot": 283,
+      "options": [
+        "SD WAV 6",
+        "SD WAV 7",
+        "SD WAV 8",
+        "SD WAV 9",
+        "SD WAV 10",
+        "SD WAV 11",
+        "SD WAV 12",
+        "SD WAV 13",
+        "SD WAV 14"
+      ]
+    },
+    {
+      "id": "shutter_volume",
+      "title": "Shutter Volume",
+      "target": "camera_sounds",
+      "sub_domain": "setup",
+      "parent_item_id": "0x4b14",
+      "opt_item_base": "0x4b15",
+      "label_slot": 284,
+      "value_slot": 285,
+      "options": [
+        "Level 1",
+        "Level 2",
+        "Level 3",
+        "Level 4",
+        "Level 5 (Max)"
+      ]
+    }
+  ],
+  "tick_fns": [
+    "z502_gate_tick",
+    "z502_shutter_sound_tick"
+  ],
+  "changed_bytes": 43161,
+  "zplugin": {
+    "records": 8,
+    "literal_bytes": 49289,
+    "changed_bytes": 49289,
+    "coalesce_gap": 64,
+    "affected_units_64k": [
+      0,
+      5,
+      226,
+      1169,
+      1171
+    ],
+    "zplugin_bytes": 49801,
+    "zplugin_sha256": "905f1b94d80ceeec7848850940d884bd1e65f9347c76e3acec995070db9fc4e4",
+    "result_sha256": "804e487d6cd2fa3f049053c39d571a967a536d7549400cc5cac1081a3f904063"
+  },
+  "verification": {
+    "ok": true,
+    "checks": [
+      "changed-bytes-in-whitelist",
+      "hook-branches",
+      "zplugin-replay-equals-candidate"
+    ],
+    "changed_bytes": 43161
+  },
+  "payload_execution": false,
+  "hardware_verified": false,
+  "notes": [
+    "Stage 1 gate contract v3: magic/abi/struct_size/state_region_size validated before use; invalid/old state is reinitialised from scratch.",
+    "Periodic source: direct BL hook on CaptureService 100 ms (10 Hz) task at 0x40f871e0 -> 0x40fab900 (docs/reference/periodic-tick.md); no writes to stock CyclicTimer table 0x0a0357a420 (slots 0/1 belong to SD card controller).",
+    "FLAG_DISABLED (bit1) makes the periodic entry, tick guard (z502_gate_allows_features) and gate tick inert -> stock pass-through; cyclic_slot=0xffffffff denotes native hook.",
+    "Gate state is RAM-only at FW_GATE_STATE_VA (candidate TEXT_INIT slot 0xC0, 51 B declared); version page deferred to menu stage.",
+    "Persist helper (z502_persist.c): settings item 0x0F0B (RAM mirror 0x0a03e6a1c4) high 24 bits, z52 layout (magic 0xA000 + CRC8 0x07); persistence relies on stock normal power-off save (hardware-verified via persist_probe).",
+    "Early-boot/warm-resume hook: call site 0x40161168 (bl 0x40160778) inside EL1 early init 0x40161144 -> z502_gate_boot_clear wipes the 48-byte state block so the next 10 Hz tick re-initialises cleanly (hardware-verified on cold boot + standby wake).",
+    "Do not stack with legacy z502 plugins (same code cave at 0x401b0000)."
+  ]
+}

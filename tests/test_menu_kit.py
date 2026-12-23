@@ -58,7 +58,7 @@ def _read_cstr(uc, va: int, limit: int = 96) -> str:
         return ""
     raw = bytes(uc.mem_read(va, limit))
     end = raw.find(b"\x00")
-    return raw[:end].decode("ascii", errors="replace") if end >= 0 else raw.decode("ascii", errors="replace")
+    return raw[:end].decode("utf-8", errors="replace") if end >= 0 else raw.decode("utf-8", errors="replace")
 
 
 def _make_dir_entry(name: str, is_dir: bool = False) -> bytes:
@@ -108,9 +108,9 @@ def run_tests() -> None:
     print(f"PASS 0: pure-RO payload ({manifest['runtime']['payload_bytes']} B, .data=0) + 7 .data patches verified")
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-    uc.mem_map(cave_va, 0x10000)
-    uc.mem_write(cave_va, candidate[cave_va - STOCK_BASE_VA:cave_va - STOCK_BASE_VA + 0x10000])
-    uc.mem_map(0x60000000, 0x40000)
+    uc.mem_map(cave_va, 0x40000)
+    uc.mem_write(cave_va, candidate[cave_va - STOCK_BASE_VA:cave_va - STOCK_BASE_VA + 0x40000])
+    uc.mem_map(0x60000000, 0x80000)
     uc.mem_map(STOP & ~0xFFF, 0x1000)
     uc.mem_map(0x0A17180000, 0x100000)  # 1 MiB heap arena
 
@@ -154,6 +154,8 @@ def run_tests() -> None:
         FW_FUNCS.UI_HIDE_ROW,
         FW_FUNCS.UI_ROW_VALUE,
         FW_FUNCS.UI_TEXT_STORE,
+        FW_FUNCS.UI_TEXT_STORE_UTF8,
+        FW_FUNCS.UI_WIDGET_SET_TEXT_MODE,
         FW_FUNCS.UI_TEXT_BIND,
         FW_FUNCS.UI_WIDGET_FIND,
         FW_FUNCS.UI_WIDGET_SHOW,
@@ -164,6 +166,7 @@ def run_tests() -> None:
         FW_FUNCS.UI_SET_CURSOR,
         FW_FUNCS.UI_SET_MARK,
         FW_FUNCS.UI_PARENT_GUARD,
+        FW_FUNCS.UI_LANGUAGE,
         FW_FUNCS.UI_FONT_CACHE,
         FW_FUNCS.UI_FONT_FACE,
         FW_FUNCS.UI_FONT_SIZE,
@@ -193,8 +196,11 @@ def run_tests() -> None:
     }
 
     state = {
+        "lang": FW_DATA.LANG_EN_INDEX,
         "is_update": 0,
         "text_slots": {},
+        "utf8_slots": {},
+        "text_modes": {},
         "bound": {},
         "shown": {},
         "fg": {},
@@ -218,7 +224,7 @@ def run_tests() -> None:
     }
 
     def widget_ptr(wid: int) -> int:
-        return WIDGET_BASE + (wid & 0xFFFF) * 4
+        return WIDGET_BASE + (wid & 0x7FF) * 0x20
 
     def on_code(u, addr, size, _):
         if addr == FW_FUNCS.HEAP_ALLOC:
@@ -305,6 +311,17 @@ def run_tests() -> None:
             slot = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
             style = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
             state["text_slots"][slot] = (_read_cstr(u, txt_va), style)
+        elif addr == FW_FUNCS.UI_TEXT_STORE_UTF8:
+            txt_va = u.reg_read(R.UC_ARM64_REG_X0)
+            slot = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
+            style = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
+            state["utf8_slots"][slot] = (_read_cstr(u, txt_va), style)
+        elif addr == FW_FUNCS.UI_WIDGET_SET_TEXT_MODE:
+            w = u.reg_read(R.UC_ARM64_REG_X0)
+            mode = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
+            slot = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
+            state["text_modes"][w] = (mode, slot)
+            state["bound"][w] = slot
         elif addr == FW_FUNCS.UI_TEXT_BIND:
             state["bound"][u.reg_read(R.UC_ARM64_REG_X0)] = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
         elif addr == FW_FUNCS.UI_WIDGET_SHOW:
@@ -327,14 +344,19 @@ def run_tests() -> None:
         elif addr == FW_FUNCS.UI_SET_MARK:
             state["mark"] = (u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF, u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF)
             u.reg_write(R.UC_ARM64_REG_X0, 1)
+        elif addr == FW_FUNCS.UI_LANGUAGE:
+            u.reg_write(R.UC_ARM64_REG_X0, state["lang"])
         elif addr == FW_FUNCS.UI_FONT_CACHE:
             u.reg_write(R.UC_ARM64_REG_X0, FW_DATA.FONT_CACHE_VA)
         elif addr == FW_FUNCS.UI_FONT_FACE:
-            u.reg_write(R.UC_ARM64_REG_X0, 2)
+            lang = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
+            u.reg_write(R.UC_ARM64_REG_X0, 2 if lang == FW_DATA.LANG_ZH_INDEX else 16)
         elif addr == FW_FUNCS.UI_FONT_SIZE:
-            u.reg_write(R.UC_ARM64_REG_X0, 24)
+            lang = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
+            u.reg_write(R.UC_ARM64_REG_X0, 38 if lang == FW_DATA.LANG_ZH_INDEX else 36)
         elif addr == FW_FUNCS.UI_FONT_ALIGN:
-            u.mem_write(u.reg_read(R.UC_ARM64_REG_X2), b"\x01")
+            lang = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
+            u.mem_write(u.reg_read(R.UC_ARM64_REG_X2), bytes([98 if lang == FW_DATA.LANG_ZH_INDEX else 75]))
             u.mem_write(u.reg_read(R.UC_ARM64_REG_X3), bytes([100]))
 
     uc.hook_add(UC_HOOK_CODE, on_code)
@@ -454,10 +476,44 @@ def run_tests() -> None:
     assert len(state["previews"]) == 2 and state["previews"][1] == (6, 0)
     print("PASS 3: sub-page 0x2D5 dynamic scan + pick M11 + Volume Level 2 + 2 live previews verified")
 
-    # 4. Warm-resume boot_clear wipes all 204 B
+    # 4. Simplified Chinese (lang = 8) auto-localization: UTF-8 store, mode=4, CJK font (face=2, size=38, horiz=98)
+    state["lang"] = FW_DATA.LANG_ZH_INDEX
+    state["utf8_slots"].clear()
+    state["text_modes"].clear()
+    assert call(syms["z502_menu_cam_sounds_entry"], WIN_VA) == 0x5678
+    assert state["utf8_slots"][280] == ("自定义快门声", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][281] == ("M11", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["utf8_slots"][282] == ("SD 快门声 6-14", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][283] == ("更多", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["utf8_slots"][284] == ("快门声量", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][285] == ("2档", FW_DATA.TEXT_STYLE_VALUE)
+    # Verify CJK font metrics patched into FW_MENU_FONT_REC_VA (face=2, size=38, horiz=98)
+    font_lo = struct.unpack("<Q", uc.mem_read(FW_DATA.MENU_FONT_REC_VA, 8))[0]
+    assert (font_lo & 0xFF) == 2 and ((font_lo >> 8) & 0xFF) == 38 and ((font_lo >> 16) & 0xFF) == 98
+    # Verify parent row & value widgets bound in UTF-16LE mode 4
+    assert state["text_modes"][widget_ptr(item_ids["shutter_sound"])] == (4, 280)
+    assert state["text_modes"][widget_ptr((item_ids["shutter_sound"] ^ FW_DATA.MENU_VALUE_WIDGET) & 0xFFFF)] == (4, 281)
+    # Open Shutter Sound sub-page in ZH mode -> title & options in UTF-8 + mode=4
+    uc.mem_write(NAV_VA, struct.pack("<Q", WIN_VA))
+    call(open_fn_va, NAV_VA)
+    assert state["utf8_slots"][271][0] == "原厂 (Nikon)"
+    assert state["utf8_slots"][272][0] == "徕卡 M"
+    assert state["utf8_slots"][273][0] == "经典单反"
+    assert state["utf8_slots"][274][0] == "胶片单反"
+    assert state["utf8_slots"][275][0] == "Hasselblad"
+    assert state["utf8_slots"][276][0] == "M11"
+    call(syms["z502_menu_sub_setup_entry"], SUB_WIN_VA)
+    assert state["utf8_slots"][270] == ("自定义快门声", FW_DATA.TEXT_STYLE_TITLE)
+    assert state["text_modes"][widget_ptr(FW_DATA.MENU_TITLE_WIDGET)] == (4, 270)
+    opt_base = int(manifest["menu_items"][0]["opt_item_base"], 16)
+    for i in range(6):
+        assert state["text_modes"][widget_ptr(opt_base + i)] == (4, 271 + i)
+    print("PASS 4: Simplified Chinese (lang=8) UTF-8/UTF-16LE mode=4 + CJK font (face=2) verified")
+
+    # 5. Warm-resume boot_clear wipes all 204 B
     call(boot_wrapper)
     assert bytes(uc.mem_read(FW_DATA.GATE_STATE_VA, FW_DATA.BOOT_CLEAR_BYTES)) == b"\x00" * 204
-    print("PASS 4: boot_clear wipes 204 B (0xC0..0xC3: gate + shutter + menu font/state)")
+    print("PASS 5: boot_clear wipes 204 B (0xC0..0xC3: gate + shutter + menu font/state)")
     print("MENU KIT UNICORN OK")
 
 

@@ -13,19 +13,22 @@
 
 | Feature | Native On-Camera Menu Location | Capabilities | Verification Status |
 | --- | --- | --- | --- |
-| **Native Multi-Domain UI Engine + Firmware Version Badge** (`fwver` + `menu_kit`) | `Setup Menu -> Firmware version (0x2EB)` + native rows across `Photo (0x01A)`, `Setup (0x297)`, `Camera Sounds (0x2D3)` | Renders `[CF] Z502 C1.03 Menu` on `0x2EB`; domain-isolated leaf sub-pages (`0x0BC`, `0x114`, `0x23F`, `0x2D5`) with Latin font matching & `is_visible_fn` auto-hide | **Hardware-verified on Z50II C1.03** |
+| **Native Multi-Domain Bilingual UI Engine + Firmware Version Badge** (`fwver` + `menu_kit`) | `Setup Menu -> Firmware version (0x2EB)` + native rows across `Photo (0x01A)`, `Setup (0x297)`, `Camera Sounds (0x2D3)` | Renders `[CF] Z502 C1.03 Menu` on `0x2EB`; domain-isolated leaf sub-pages (`0x0BC`, `0x114`, `0x23F`, `0x2D5`), **automatic Simplified Chinese / English switching** via native `UI_TEXT_STORE_UTF8 (0x403FBBC8)` + stock CJK font (`face=2`, zero external font blobs), and `is_visible_fn` auto-hide | **English UI hardware-verified on C1.03; ZH_CN bilingual mode Unicorn-verified** |
 | **Custom Electronic Shutter Sound Pro** (`shutter_sound`) | `Setup Menu -> Camera sounds (0x2D3 -> 0x2D5)` | 4 built-in sounds (`Stock`, `Leica M`, `Classic DSLR`, `Film SLR`) + up to **14 named SD card `.wav` files** (`A:\CUSTOM_SOUND\` or root `A:\`, lag-free UI-thread scan, auto-hiding `SD Sounds 6-14` bank), **independent Shutter Volume (`Level 1–5`)**, **instant 1-shot live preview** (Silent-mode aware), 48 kHz stereo/mono + 8–96 kHz integer resampling, power-cycle persistence | **Hardware-verified on Z50II C1.03** |
 | **C15 / C30 14-bit RAW Pre-Release Capture + Extended Burst (`V1.2`)** (`raw_precapture`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `RAW recording` | Two native controls: **`Pre-Release RAW`** (`ON (C15/C30 NEF)` outputs 15/30 fps 14-bit TicoRAW HE `.NEF` with full playback zoom previews & native ACR support; `OFF` restores stock JPEG immediately) + **`Pre-Release Burst`** (`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`, C60/C120 untouched). Persisted across `0x0F0B` & `0x0F20`. | **A2 V1.1 core hardware-verified on C1.03; V1.2 extended burst & combo Unicorn-verified (`hardware_verified: false` pending hardware check)** |
 | **Smooth Battery Percentage & Voltage HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the 5-bar battery icon across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Percent (%)`** (`85%`, `100%`) or live **`Voltage (V)`** (`7.8V`), with dark/light/warm theme & `<6.5V` red alert. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Upstream v18 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
 
 ---
 
-## Prebuilt Releases (`releases/v1.1.0-c103/` & `releases/v1.0.0-c103/`)
+## Prebuilt Releases (Latest: `v1.2.0-c103`)
 
-Every `.zplugin` in [`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md) and [`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md) is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
+Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **`v1.1.0-c103/Z50II-C103-combo.zplugin`** (`74,892 B`, **Latest 3-in-1 + V1.2 Extended Burst**): 256 KiB code cave (`68,552 B` pure-RO payload, 17 NOR units) + `0x0F20` Word2 persistence + **Custom Shutter Sound Pro** + **C15/C30 Pre-Release RAW & Extended Burst (`Stock / 2x / Max`)** + **Smooth Battery %/V HUD** (6 native menu items across 3 menus).
-- **`v1.0.0-c103/Z50II-C103-shutter_sound.zplugin`** (`48,297 B`, **Hardware-verified**): Standalone Custom Shutter Sound Pro (independent volume, 14 named SD WAVs, instant preview) + `0x2EB` firmware badge.
+- **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md) (Latest — Bilingual Simplified Chinese / English Native Menus)**:
+  - `Z50II-C103-combo.zplugin` (`76,340 B`): Full 3-in-1 (**Shutter Sound Pro** + **C15/C30 Pre-Release RAW & V1.2 Burst** + **Smooth Battery %/V HUD**) + automatic Simplified Chinese/English menus + 256 KiB cave + `0x0F0B`/`0x0F20` persistence.
+  - `Z50II-C103-shutter_sound.zplugin` (`49,801 B`): Standalone Custom Shutter Sound Pro with automatic Simplified Chinese/English menus.
+- **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**: 256 KiB cave + `Word2 (0x0F20)` persistence + V1.2 `Pre-Release Burst` (`Stock / 2x / Max`), English menus (`Z50II-C103-combo.zplugin`, `74,892 B`).
+- **[`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md)**: Initial release (`Z50II-C103-shutter_sound.zplugin` `48,297 B` hardware-verified + `Z50II-C103-combo.zplugin` `70,508 B`).
 
 ---
 

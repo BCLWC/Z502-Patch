@@ -1066,7 +1066,7 @@ const char *z502_shutter_sound_sd2_short(unsigned int idx) {
             return (const char *)(unsigned long)ram->cat.short_names[a->mode - Z502_SHUTTER_SD_BASE];
         }
     }
-    return "More...";
+    return (const char *)0;
 }
 
 __attribute__((used))
