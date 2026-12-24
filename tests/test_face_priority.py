@@ -322,43 +322,31 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         m_solo = builder.build(stock=stock, preset="face_priority", out_dir=Path(td) / "solo", dry_run=False)
-        assert not parse_sections(Path(m_solo["_paths"]["elf"]).read_bytes(), wanted=(".data", ".bss"))
+        elf_bytes = Path(m_solo["_paths"]["elf"]).read_bytes()
+        assert not parse_sections(elf_bytes, wanted=(".data", ".bss"))
+        assert m_solo["runtime"]["payload_bytes"] <= 261888
         assert m_solo["verification"]["ok"] is True
         zplugin.replay(Path(m_solo["_paths"]["zplugin"]).read_bytes(), stock)
-
-        m_combo = builder.build(stock=stock, preset="combo", out_dir=Path(td) / "combo", dry_run=False)
-        elf_bytes = Path(m_combo["_paths"]["elf"]).read_bytes()
-        assert not parse_sections(elf_bytes, wanted=(".data", ".bss"))
-        assert m_combo["runtime"]["payload_bytes"] <= 261888
-        assert m_combo["verification"]["ok"] is True
-        zplugin.replay(Path(m_combo["_paths"]["zplugin"]).read_bytes(), stock)
-        assert len(m_combo["hooks"]) == 29
-        assert [m["id"] for m in m_combo["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "face_priority", "face_enroll",
-            "video_orient", "gyro_gcsv", "video_bitrate",
-        ]
+        assert len(m_solo["hooks"]) == 6
+        assert [m["id"] for m in m_solo["menu_items"]] == ["face_priority", "face_enroll"]
         assert "注册人脸优先".encode("utf-8") in elf_bytes and "录入 1号".encode("utf-8") in elf_bytes
         print(
-            f"PASS 0: face_priority v1.9.0 + 8-in-1 combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
-            f"28 hooks, 13 bilingual menus (incl. 注册人脸优先 + 录入 1号..4号) OK"
+            f"PASS 0: standalone experimental face_priority pure-RO ({m_solo['runtime']['payload_bytes']} B), "
+            f"6 hooks, 2 bilingual menus (incl. 注册人脸优先 + 录入 1号..4号) OK"
         )
 
-        syms = {k: int(v, 16) for k, v in m_combo["runtime"]["symbols"].items()}
+        syms = {k: int(v, 16) for k, v in m_solo["runtime"]["symbols"].items()}
         uc, env, call = _make_uc(elf_bytes)
         call(syms["z502_gate_tick"])
 
-        # PASS 1: Word3 bits 3..5 persist all 5 modes (0..4) without disturbing video_bitrate
+        # PASS 1: Word3 bits 3..5 persist all 5 modes (0..4) without disturbing stock low byte
         uc.mem_write(FW_DATA.PERSIST_WORD3_CANDIDATE_VA, struct.pack("<I", 0x0000005A))
-        call(syms["z502_video_bitrate_menu_pick"], 4)
         for mode in (0, 1, 2, 3, 4, 0):
             call(syms["z502_face_prio_menu_pick"], mode)
             assert call(syms["z502_face_prio_menu_get"]) == mode
-            assert call(syms["z502_video_bitrate_menu_get"]) == 4
             w3 = struct.unpack("<I", uc.mem_read(FW_DATA.PERSIST_WORD3_CANDIDATE_VA, 4))[0]
             assert (w3 & 0xFF) == 0x5A
-        print("PASS 1: Word3 (0x0F2C) 5-mode persistence (incl. VIP=4) & zero bit collision verified")
+        print("PASS 1: Word3 (0x0F2C) 5-mode persistence (incl. VIP=4) & stock low-byte preservation verified")
 
         # PASS 2: 4-frame debounce + 18-frame cooldown + Frame N+1 manual arrow-key grace window + 0 heap allocs!
         scene3 = [
