@@ -45,11 +45,12 @@ typedef unsigned int (*z502_sound_play_fn)(unsigned int sound_id, void *callback
 #define Z502_DRAM_VALID_LO    0x0A00000000UL
 #define Z502_DRAM_VALID_HI    0x0A40000000UL
 
-#define SH_WAV_MAX_SKIP       65536u
-#define SH_WAV_TARGET_RATE    48000u
-#define SH_BOOT_SD_MAX_TRIES  3u
-#define SH_BOOT_SD_WAIT_TICKS 15u
-#define SH_PREVIEW_SOUND_ID   6u /* type 0 -> dynamic slot 7 (redirected to custom_pcm) */
+#define SH_WAV_MAX_SKIP            65536u
+#define SH_WAV_TARGET_RATE         48000u
+#define SH_BOOT_SD_MAX_TRIES       3u
+#define SH_BOOT_SD_INIT_WAIT_TICKS 10u /* 1.0 s deferred boot SD load -> zero startup hitch */
+#define SH_BOOT_SD_WAIT_TICKS      15u
+#define SH_PREVIEW_SOUND_ID        6u  /* type 0 -> dynamic slot 7 (redirected to custom_pcm) */
 
 static const char k_dir_custom[]    = "A:\\CUSTOM_SOUND";
 static const char k_prefix_custom[] = "A:\\CUSTOM_SOUND\\";
@@ -255,6 +256,7 @@ static volatile z502_shutter_ram_t *shutter_ensure_ram(volatile z502_shutter_anc
     z502_zero_vol((volatile unsigned char *)aligned, (unsigned int)sizeof(z502_shutter_ram_t));
     ram = (volatile z502_shutter_ram_t *)aligned;
     ram->ext.persist_loaded = 1u;
+    ram->ext.boot_sd_wait = SH_BOOT_SD_INIT_WAIT_TICKS;
     shutter_dmb();
     a->ram_va = aligned;
     return ram;

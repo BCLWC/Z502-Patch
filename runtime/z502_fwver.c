@@ -23,6 +23,42 @@
 #define Z502_FWVER_SLOT_BADGE 268u
 #define Z502_FWVER_SLOT_TEXT  269u
 
+typedef uint32_t (*z502_cam_info_get_fn)(uint32_t id);
+
+static void fwver_format_status(char out[48]) {
+    const char *tag = Z502_FWVER_STATIC_TAG;
+    uint32_t n = 0u;
+    while (tag[n] != '\0' && n < 24u) {
+        out[n] = tag[n];
+        ++n;
+    }
+
+    z502_cam_info_get_fn get_info = (z502_cam_info_get_fn)(uintptr_t)FW_FN_CAM_INFO_GET;
+    uint32_t sc = get_info(FW_CAM_INFO_SHUTTER_COUNT);
+    if (sc != 0x80000000u && sc < 100000000u) {
+        /* Append " | SC: <decimal>" (fits easily in 416px wide widget 0x105A) */
+        static const char k_sep[] = " | SC:";
+        uint32_t i;
+        for (i = 0u; k_sep[i] != '\0' && n < 36u; ++i) {
+            out[n++] = k_sep[i];
+        }
+        char rev[12];
+        uint32_t r = 0u;
+        if (sc == 0u) {
+            rev[r++] = '0';
+        } else {
+            while (sc > 0u && r < 10u) {
+                rev[r++] = (char)('0' + (sc % 10u));
+                sc /= 10u;
+            }
+        }
+        while (r > 0u && n < 47u) {
+            out[n++] = rev[--r];
+        }
+    }
+    out[n] = '\0';
+}
+
 static void fwver_show_widget(
     void *wlist,
     uint32_t wid,
@@ -67,10 +103,12 @@ uint64_t z502_fwver_entry(void *window) {
         FW_FWVER_COLOR_BLACK,
         FW_FWVER_COLOR_WHITE
     );
+    char status_line[48];
+    fwver_format_status(status_line);
     fwver_show_widget(
         wlist,
         FW_FWVER_TEXT_WID,
-        Z502_FWVER_STATIC_TAG,
+        status_line,
         Z502_FWVER_SLOT_TEXT,
         FW_FWVER_STYLE_TEXT,
         FW_FWVER_COLOR_WHITE,

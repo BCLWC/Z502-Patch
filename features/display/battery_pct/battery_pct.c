@@ -20,6 +20,9 @@ typedef void (*hud_text_draw_fn_t)(uint32_t group, uint32_t view_id,
 
 #define HUD_TEXT_DRAW ((hud_text_draw_fn_t)(uintptr_t)FW_FN_HUD_TEXT_DRAW)
 
+extern void z502_lens_hud_refresh(void) __attribute__((weak));
+extern void z502_frame_guides_draw(uint32_t view_id) __attribute__((weak));
+
 static inline volatile z502_batt_state_t *batt_state_ptr(void) {
     uint64_t raw = *(const volatile uint64_t *)(uintptr_t)(
         FW_STYLE_WORDS_VA + (uint64_t)FW_BATT_STATE_TEXT_SLOT * 24ull + 8ull);
@@ -212,4 +215,10 @@ void z502_battery_pct_draw(uint32_t view_id) {
         fmt_pct(buf, disp_pct);
     }
     HUD_TEXT_DRAW(0xCu, view_id, 2u, buf, pick_hud_color(mv));
+    if (z502_lens_hud_refresh) {
+        z502_lens_hud_refresh();
+    }
+    if (z502_frame_guides_draw) {
+        z502_frame_guides_draw(view_id);
+    }
 }

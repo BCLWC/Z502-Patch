@@ -61,7 +61,8 @@ class FW_DATA:
 
     # ---- Smooth Battery Percentage HUD (v18, hardware-verified on Z50II C1.03) ----
     BATT_MV_VA = 0x0A03CAF3EC           # u32 live battery voltage in millivolts
-    HUD_BG_THEME_VA = 0x0A034145D9      # u8 info display theme (2 = light bg -> dark text 0x1B)
+    LV_INFO_BASE_VA = 0x0A03413BB8      # Live View shooting info (+0x58/+0x318 focal 0.1mm, +0x320 dist mm, +0x3C1 inf)
+    HUD_BG_THEME_VA = 0x0A034145D9      # u8 display mode/theme (0=LCD, 1=EVF, 2=light info bg)
     HUD_WARM_MODE_VA = 0x0A03413D3B     # u8 warm/night HUD mode (1 = warm -> color 0x35)
     BATT_STATE_TEXT_SLOT = 0x12A        # TEXT_INIT slot 298 (51 B buf in STYLE_WORDS[298]+8; zero overlap with 0xC0..0xC3)
     BATT_HUD_TEXT_SLOT = 0x12B          # TEXT_INIT slot 299 (bound by SLOT_ADDRS for HUD text draw)
@@ -377,9 +378,12 @@ class FW_FUNCS:
     A2_STOCK_FILL = 0x40E7CA98            # Still writer descriptor fill (returns writer mode in w0)
     A2_STOCK_PRE_COUNT = 0x40F672CC       # uint32_t (d3_opt: 1..3) -> pre-release frame count for active HSFC mode
 
-    # ---- Smooth Battery Percentage HUD (v18) ----
+    # ---- Smooth Battery Percentage HUD (v18), Lens HUD, Shutter Count & OSD Frame Guides ----
     HUD_ICON_DRAW = 0x4041F6C4            # Stock battery icon draw callee on views 0x15..0x18
     HUD_TEXT_DRAW = 0x4042B620            # void (group=0xC, view_id, item=2, const char *txt, uint32_t color)
+    OSD_DRAW_RECT = 0x4042B088            # void (const int16_t rect[4], uint32_t color)
+    OSD_FLUSH = 0x403FF198                # void (uint32_t is_evf)
+    CAM_INFO_GET = 0x40E9190C             # uint32_t (uint32_t id); 0x4905 = EXIF 0x00A7 Total Shutter Releases
 
 
 class FW_HOOKS:
@@ -432,6 +436,9 @@ class FW_HOOKS:
     FACE_SS_SELECT_SITE = (0x410C0B94, 0x410C7CC0)
     FACE_SS_MANUAL_SITE = (0x410C0AA8, 0x410CFED4)
     FACE_SHUTTER_ENROLL_SITE = (0x40E7CAC4, 0x40881834)
+    # Live View OSD Rec-Frame flush (view 0x01) & Lens Focal Length HUD (view 0x3B)
+    OSD_REC_FLUSH_SITE = (0x40422210, 0x403FF198)
+    LENS_FOCAL_HUD_SITE = (0x40428B74, 0x4042B620)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

@@ -171,6 +171,7 @@ def run_tests() -> None:
         FW_FUNCS.UI_FONT_FACE,
         FW_FUNCS.UI_FONT_SIZE,
         FW_FUNCS.UI_FONT_ALIGN,
+        FW_FUNCS.CAM_INFO_GET,
     ]
     mapped_stub_pages: set[int] = set()
     for a in stub_addrs:
@@ -293,6 +294,8 @@ def run_tests() -> None:
             u.reg_write(R.UC_ARM64_REG_X0, 0x1234)
         elif addr == FW_FUNCS.UI_FWVER_IS_UPDATE:
             u.reg_write(R.UC_ARM64_REG_X0, state["is_update"])
+        elif addr == FW_FUNCS.CAM_INFO_GET:
+            u.reg_write(R.UC_ARM64_REG_X0, 4321)
         elif addr == FW_FUNCS.UI_CAMERA_SOUNDS_ENTRY:
             u.reg_write(R.UC_ARM64_REG_X0, 0x5678)
         elif addr == FW_FUNCS.UI_CAMERA_SOUNDS_REFRESH:
@@ -378,7 +381,7 @@ def run_tests() -> None:
     # 1. z502_fwver_entry (0x2EB)
     assert call(syms["z502_fwver_entry"], WIN_VA) == 0x1234
     assert state["text_slots"][268] == ("CF", FW_DATA.FWVER_STYLE_BADGE)
-    assert state["text_slots"][269] == ("Z502 C1.03 Menu", FW_DATA.FWVER_STYLE_TEXT)
+    assert state["text_slots"][269] == ("Z502 C1.03 Menu | SC:4321", FW_DATA.FWVER_STYLE_TEXT)
     state["text_slots"].clear()
     state["is_update"] = 1
     assert call(syms["z502_fwver_entry"], WIN_VA) == 0x1234

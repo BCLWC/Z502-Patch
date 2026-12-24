@@ -38,7 +38,8 @@
 #define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30) */
 
 #define FW_BATT_MV_VA             0x0A03CAF3ECULL /* u32 live battery voltage (mV) */
-#define FW_HUD_BG_THEME_VA        0x0A034145D9ULL /* u8 info display theme (2=light -> dark text) */
+#define FW_LV_INFO_BASE_VA        0x0A03413BB8ULL /* Live View shooting info (+0x58 focal, +0x316/0x318 alt focal, +0x320 focus dist mm, +0x3C1 inf) */
+#define FW_HUD_BG_THEME_VA        0x0A034145D9ULL /* u8 display mode/theme (0=LCD, 1=EVF, 2=Info light) */
 #define FW_HUD_WARM_MODE_VA       0x0A03413D3BULL /* u8 warm/night display mode (1=warm) */
 #define FW_BATT_STATE_TEXT_SLOT   0x12Au          /* TEXT_INIT slot 298 (51B buf for smoothing state) */
 #define FW_BATT_HUD_TEXT_SLOT     0x12Bu          /* TEXT_INIT slot 299 (HUD battery text slot) */
@@ -265,8 +266,12 @@
 #define FW_FN_A2_STOCK_FILL             0x40E7CA98ULL
 #define FW_FN_A2_STOCK_PRE_COUNT        0x40F672CCULL
 
-/* ---- Smooth Battery Percentage HUD (v18) ---- */
+/* ---- Smooth Battery Percentage HUD (v18), Lens HUD, Shutter Count & OSD Frame Guides ---- */
 #define FW_FN_HUD_ICON_DRAW             0x4041F6C4ULL
 #define FW_FN_HUD_TEXT_DRAW             0x4042B620ULL
+#define FW_FN_OSD_DRAW_RECT             0x4042B088ULL /* void (const int16_t rect[4], uint32_t color) */
+#define FW_FN_OSD_FLUSH                 0x403FF198ULL /* void (uint32_t is_evf) */
+#define FW_FN_CAM_INFO_GET              0x40E9190CULL /* uint32_t (uint32_t id); 0x80000000 on error */
+#define FW_CAM_INFO_SHUTTER_COUNT       0x4905u       /* EXIF 0x00A7 Total Shutter Releases */
 
 #endif /* Z502_FW_API_H */

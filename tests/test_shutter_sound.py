@@ -423,14 +423,18 @@ def main() -> int:
     env_sd["tick"](20)
     assert len(env_sd["io_log"]) == io_before, "steady-state tick must do ZERO SD I/O"
 
-    # Warm boot preserves mode 5 (4-bit persist) and auto-reloads M11!
+    # Warm boot preserves mode 5 (4-bit persist), defers SD I/O by 1.0 s (10 ticks)
+    # for zero startup hitch, then auto-reloads M11 on tick 11!
     saved_w1 = env_sd["r32"](WORD1_VA)
     env_sd["boot_clear"]()
     env_sd["w32"](WORD1_VA, saved_w1)
+    io_boot = len(env_sd["io_log"])
+    env_sd["tick"](10)
+    assert len(env_sd["io_log"]) == io_boot, "first 10 boot ticks must defer SD scan"
     env_sd["tick"](1)
     assert env_sd["anchor"]()["mode"] == 5 and env_sd["anchor"]()["applied"] == 5
     assert env_sd["menu_opt"](5) == "M11"
-    print("PASS 7: A:\\CUSTOM_SOUND named scan ('Hasselblad','M11'), 192B DMA align, zero tick I/O, mode=5 warm persist")
+    print("PASS 7: A:\\CUSTOM_SOUND named scan ('Hasselblad','M11'), 192B DMA align, zero tick I/O, 1s deferred boot SD reload")
 
     # 8. Fallback to SD root A:\ with 48 kHz MONO WAV -> stereo L=R
     mono_samples = [1000, -2000, 3000, -4000] * 100
@@ -537,7 +541,7 @@ def main() -> int:
     assert (saved_w1_14 & 0xFF) == 0x09
     env_14["boot_clear"]()
     env_14["w32"](WORD1_VA, saved_w1_14)
-    env_14["tick"](1)
+    env_14["tick"](11)
     assert env_14["anchor"]()["mode"] == 17 and env_14["anchor"]()["applied"] == 17
     print("PASS 12: 14 named SD WAVs (Snd01..Snd14) + auto-visible bank2 + 5-bit mode 17 warm-boot persist")
 
