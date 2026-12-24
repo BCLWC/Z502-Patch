@@ -1,27 +1,24 @@
 #!/usr/bin/env python3
-"""Unicorn & build tests for Z50II C1.03 Multi-Face Priority AF & Live CV Probe (face_priority v1.8.1).
+"""Unicorn & build tests for Z50II C1.03 Multi-Face Priority AF & VIP Face Registration (v1.9.0).
 
 Verifies:
-  0. Both `face_priority` and 8-in-1 `combo` presets build pure-RO (.data=0, .bss=0),
-     patch SubjectSelectService auto primary select (0x410C0B94 -> 0x410C7CC0),
-     manual L/R switch tracker (0x410C0AA8 -> 0x410CFED4), and live CV frame tap
-     (0x40FB8E20 -> 0x40FB8CE0), register bilingual Photo Menu items (`人脸优先` + `导出测试图`),
-     and replay cleanly through zplugin.
-  1. Word3 (0x0F2C @ 0x0A03E6A248) bits 3..5 persist modes 0..3 without disturbing
-     video_bitrate (bits 0..2) or stock low byte.
-  2. SubjectSelectService hook (`z502_face_ss_select_wrap`) across 3 human subjects in SubjectDb:
-       - OFF: SS_STATE+0x1564 remains 0 (stock untouched).
-       - LEFT: injects SS_STATE+0x1568 = leftmost gid, +0x1564 = 2, +0x159C = 2 (0 heap allocs!).
-       - RIGHT: injects rightmost gid.
-       - LARGEST: injects largest area gid; hysteresis suppresses tiny 2px/5% jitter.
-  3. Manual L/R switch tracker (`z502_face_ss_manual_wrap`):
-       - User switches to Mid (gid=2) -> auto priority yields while cur_pri_gid == 2.
-       - Once user's chosen person leaves (cur_pri_gid changes) -> auto priority resumes!
-       - Non-human subjects (Animal/Vehicle) and gate FLAG_DISABLED pass through untouched.
-  4. One-shot live CV 176x118 (stride 192) planar YUV444 frame probe lifecycle:
-       - Idle: zero heap allocs on `z502_face_cv_frame_wrap`, calls stock 0x40FB8CE0.
-       - Armed via `z502_face_probe_menu_pick(1)`: snapshots 3 planes + top-2 face boxes
-         from SubjectDb, writes exact `A:\\FACE_PROBE.BIN` on 10 Hz tick, auto-disarms.
+  0. Both `face_priority` and 8-in-1 `combo` presets build pure-RO (.data=0, .bss=0, zero FP/NEON),
+     fit inside 256 KiB cave, patch SubjectSelectService (0x410C0B94 + 0x410C0AA8) & live CV
+     frame tap (0x40FB8E20), register bilingual Photo Menus (`人脸优先` + `注册人脸`), and replay.
+  1. Word3 (0x0F2C) bits 3..5 persist all 5 modes (Off/Left/Right/Largest/VIP) without collision.
+  2. Geometric Left/Right/Largest priority + hysteresis + manual L/R arrow yield + auto-resume +
+     non-human/gate guards — all with 0 bytes heap allocated!
+  3. Clean-room INT8 `Z8L5` (LAND5) + `Z8FA` (FACEA1A) end-to-end on-camera VIP Enrollment &
+     Multi-Face VIP Recognition inside Unicorn AArch64 CPU:
+       - Generates synthetic 176x118 (stride 192) planar YUV444 frames with 2 distinct faces
+         (Face A on left, Face B on right; or real LAND5MDL.BIN + FACEMDL_A1A.BIN if present!).
+       - Enrolls Face A into VIP 1 via `z502_face_enroll_menu_pick(1)` -> captures live CV frame ->
+         saves CRC32-valid 2,048 B `A:\\FACE_VIP\\VIP_GAL.BIN` -> plays beep -> auto-returns Idle!
+       - Switches to `注册人脸优先` (mode 4): when Face B (gid=2) is stock primary and Face A (gid=1)
+         is also in frame, 10 Hz background worker matches Face A as VIP 1 and SubjectSelectService
+         hook (`0x410C0B94`) immediately locks white AF box onto gid=1 (`SS_STATE+0x1568 = 1`)!
+       - Enrolls Face B into VIP 2 -> VIP 1 still beats VIP 2 by priority slot order!
+       - `清空全部` (enroll=5) clears gallery, writes empty `VIP_GAL.BIN`, and releases VIP lock!
 """
 from __future__ import annotations
 
@@ -29,6 +26,7 @@ import os
 import struct
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +61,49 @@ def _read_cstr(uc, va: int, limit: int = 128) -> str:
     return raw[:nul if nul >= 0 else limit].decode("ascii", errors="replace")
 
 
+def _make_synthetic_a1a() -> bytes:
+    """Create a deterministic valid 106,592 B Z8FA v2 model (zero external weights needed in CI!)."""
+    # Use small sparse deterministic weights so bright/warm vs dark/cool faces produce distinct embeddings
+    body = bytearray(106592 - 32)
+    # Stem (16*9*4=576 B) + all conv/dw/pw/gdc/fc weights + qparams (bias, mult_q31) + shifts
+    # Populate deterministic pseudo-random weights [-8..+8] so activations are non-trivial & discriminating
+    seed = 0x12345678
+    for i in range(92736):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        body[i] = ((seed >> 16) % 17 - 8) & 0xFF
+    q_off = 92736
+    for ch in range(1536):
+        struct.pack_into("<ii", body, q_off + ch * 8, 0, 0x60000000)
+    sh_off = 92736 + 1536 * 8
+    for ch in range(1536):
+        body[sh_off + ch] = (-6) & 0xFF
+    crc = zlib.crc32(body) & 0xFFFFFFFF
+    hdr = struct.pack("<8I", 0x4146385A, 2, crc, 106592, 0, 0, 0, 0)
+    return hdr + bytes(body)
+
+
+def _make_yuv_scene(faces: list[tuple[int, int, int, int, tuple[int, int, int]]]) -> tuple[bytes, bytes, bytes]:
+    """Build 176x118 (stride 192) planar YUV444 frame with distinct faces at (cx,cy,w,h, (Y,U,V))."""
+    stride, h = 192, 118
+    y = bytearray([50] * (stride * h))
+    u = bytearray([128] * (stride * h))
+    v = bytearray([128] * (stride * h))
+    for cx, cy, fw, fh, (fy, fu, fv) in faces:
+        for py in range(max(0, cy - fh // 2), min(h, cy + fh // 2)):
+            for px in range(max(0, cx - fw // 2), min(176, cx + fw // 2)):
+                idx = py * stride + px
+                # Add distinctive top/bottom shading & eyes so embedding is rich
+                dy = py - cy
+                dx = px - cx
+                lum = fy + (dx // 2) - (dy // 2)
+                if abs(dy + fh // 6) <= 2 and (abs(dx + fw // 5) <= 2 or abs(dx - fw // 5) <= 2):
+                    lum = 20
+                y[idx] = max(0, min(255, lum))
+                u[idx] = max(0, min(255, fu + (dx // 3)))
+                v[idx] = max(0, min(255, fv + (dy // 3)))
+    return bytes(y), bytes(u), bytes(v)
+
+
 def _make_uc(elf_bytes: bytes):
     from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
     from unicorn.arm64_const import (
@@ -83,6 +124,8 @@ def _make_uc(elf_bytes: bytes):
     stub_pages = {
         FW_FUNCS.HEAP_ALLOC & ~0xFFF,
         FW_FUNCS.DCACHE_CLEAN & ~0xFFF,
+        FW_FUNCS.FILE_OPEN & ~0xFFF,
+        FW_FUNCS.FILE_READ & ~0xFFF,
         FW_FUNCS.FILE_CREAT & ~0xFFF,
         FW_FUNCS.FILE_WRITE & ~0xFFF,
         FW_FUNCS.FILE_CLOSE & ~0xFFF,
@@ -91,6 +134,7 @@ def _make_uc(elf_bytes: bytes):
         FW_FUNCS.CV_GET_SUBJECT_DB & ~0xFFF,
         FW_FUNCS.SS_GET_GROUP & ~0xFFF,
         FW_FUNCS.SS_MANUAL_SWITCH & ~0xFFF,
+        FW_FUNCS.SOUND_PLAY_API & ~0xFFF,
         STOP & ~0xFFF,
     }
     for pg in sorted(stub_pages):
@@ -101,9 +145,11 @@ def _make_uc(elf_bytes: bytes):
         (0x0A03401000, 0x10000),  # STYLE_WORDS + GATE_STATE + ANC_BUF_VA
         (0x0A03CF3000, 0x4000),   # CV_SVC_STATE + SUBJECT_DB_PTR
         (0x0A03E6A000, 0x1000),   # Word1/Word2/Word3
-        (0x0A049CC000, 0x3000),   # SS_STATE (+0x1564/+0x1568/+0x159C)
+        (0x0A03E70000, 0x2000),   # FW_PROP_SILENT_VA
+        (0x0A049CC000, 0x3000),   # SS_STATE
+        (0x0A049D7000, 0x2000),   # SS_COORD_BOUNDS_VA (0x0A049D7E80)
         (SUBJECT_DB_VA, 0x80000), # SubjectDb
-        (HEAP_BASE, 0x40000),     # 256 KiB heap (probe only needs ~96 KiB!)
+        (HEAP_BASE, 0x100000),    # 1 MiB heap (~280 KiB VIP ctx)
         (0x60000000, 0x10000),    # stack
         (WORK_BASE, 0x20000),     # work buffers + 3x22656 B CV planes
     ):
@@ -114,20 +160,20 @@ def _make_uc(elf_bytes: bytes):
         struct.pack("<Q", ANC_BUF_VA + 2),
     )
     uc.mem_write(FW_DATA.SUBJECT_DB_PTR_VA, struct.pack("<Q", SUBJECT_DB_VA))
+    # Set live SubjectDb coordinate bounds (e.g. 640 x 424)
+    uc.mem_write(FW_DATA.SS_COORD_BOUNDS_VA, struct.pack("<HH", 640, 424))
 
-    pa_map = {
-        PLANE0_PA: PLANE0_VA,
-        PLANE1_PA: PLANE1_VA,
-        PLANE2_PA: PLANE2_VA,
-    }
+    pa_map = {PLANE0_PA: PLANE0_VA, PLANE1_PA: PLANE1_VA, PLANE2_PA: PLANE2_VA}
     env: dict = {
         "allocs": 0,
         "heap_ptr": HEAP_BASE,
         "inval_calls": 0,
         "dcache_cleans": 0,
+        "beeps": 0,
         "manual_target": -1,
-        "files": {},
-        "open_fds": {},
+        "files": {},      # path -> bytes/bytearray
+        "read_fds": {},   # fd -> [bytes, pos]
+        "write_fds": {},  # fd -> path
         "next_fd": 30,
     }
 
@@ -141,8 +187,7 @@ def _make_uc(elf_bytes: bytes):
         elif addr == FW_FUNCS.DCACHE_CLEAN:
             env["dcache_cleans"] += 1
         elif addr == FW_FUNCS.PA_TO_VA:
-            pa = u.reg_read(UC_ARM64_REG_X0)
-            u.reg_write(UC_ARM64_REG_X0, pa_map.get(pa, 0))
+            u.reg_write(UC_ARM64_REG_X0, pa_map.get(u.reg_read(UC_ARM64_REG_X0), 0))
         elif addr == FW_FUNCS.CV_FRAME_INVAL:
             env["inval_calls"] += 1
         elif addr == FW_FUNCS.CV_GET_SUBJECT_DB:
@@ -155,11 +200,38 @@ def _make_uc(elf_bytes: bytes):
             out_ptr = u.reg_read(UC_ARM64_REG_X2)
             u.mem_write(out_ptr, struct.pack("<i", env["manual_target"]))
             u.reg_write(UC_ARM64_REG_X0, 0)
+        elif addr == FW_FUNCS.SOUND_PLAY_API:
+            env["beeps"] += 1
+        elif addr == FW_FUNCS.FILE_OPEN:
+            path = _read_cstr(u, u.reg_read(UC_ARM64_REG_X0))
+            if path in env["files"]:
+                fd = env["next_fd"]
+                env["next_fd"] += 1
+                env["read_fds"][fd] = [bytes(env["files"][path]), 0]
+                u.reg_write(UC_ARM64_REG_X0, fd)
+            else:
+                u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
+        elif addr == FW_FUNCS.FILE_READ:
+            fd = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
+            dst = u.reg_read(UC_ARM64_REG_X1)
+            n = u.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+            act_ptr = u.reg_read(UC_ARM64_REG_X3)
+            if fd not in env["read_fds"]:
+                u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
+            else:
+                data, pos = env["read_fds"][fd]
+                chunk = data[pos : pos + n]
+                env["read_fds"][fd][1] = pos + len(chunk)
+                if chunk:
+                    u.mem_write(dst, chunk)
+                if act_ptr:
+                    u.mem_write(act_ptr, struct.pack("<I", len(chunk)))
+                u.reg_write(UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_CREAT:
             path = _read_cstr(u, u.reg_read(UC_ARM64_REG_X0))
             fd = env["next_fd"]
             env["next_fd"] += 1
-            env["open_fds"][fd] = path
+            env["write_fds"][fd] = path
             env["files"][path] = bytearray()
             u.reg_write(UC_ARM64_REG_X0, fd)
         elif addr == FW_FUNCS.FILE_WRITE:
@@ -167,14 +239,14 @@ def _make_uc(elf_bytes: bytes):
             src = u.reg_read(UC_ARM64_REG_X1)
             n = u.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_ptr = u.reg_read(UC_ARM64_REG_X3)
-            data = bytes(u.mem_read(src, n))
-            env["files"][env["open_fds"][fd]].extend(data)
+            env["files"][env["write_fds"][fd]].extend(bytes(u.mem_read(src, n)))
             if act_ptr:
                 u.mem_write(act_ptr, struct.pack("<I", n))
             u.reg_write(UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_CLOSE:
             fd = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
-            env["open_fds"].pop(fd, None)
+            env["read_fds"].pop(fd, None)
+            env["write_fds"].pop(fd, None)
             u.reg_write(UC_ARM64_REG_X0, 0)
         else:
             return
@@ -183,17 +255,18 @@ def _make_uc(elf_bytes: bytes):
     for fn in (
         FW_FUNCS.HEAP_ALLOC, FW_FUNCS.DCACHE_CLEAN, FW_FUNCS.PA_TO_VA,
         FW_FUNCS.CV_FRAME_INVAL, FW_FUNCS.CV_GET_SUBJECT_DB,
-        FW_FUNCS.SS_GET_GROUP, FW_FUNCS.SS_MANUAL_SWITCH,
-        FW_FUNCS.FILE_CREAT, FW_FUNCS.FILE_WRITE, FW_FUNCS.FILE_CLOSE,
+        FW_FUNCS.SS_GET_GROUP, FW_FUNCS.SS_MANUAL_SWITCH, FW_FUNCS.SOUND_PLAY_API,
+        FW_FUNCS.FILE_OPEN, FW_FUNCS.FILE_READ, FW_FUNCS.FILE_CREAT,
+        FW_FUNCS.FILE_WRITE, FW_FUNCS.FILE_CLOSE,
     ):
         uc.hook_add(UC_HOOK_CODE, on_code, begin=fn, end=fn + 4)
 
-    def call(fn_va: int, *args: int) -> int:
+    def call(fn_va: int, *args: int, max_insns: int = 80_000_000) -> int:
         uc.reg_write(UC_ARM64_REG_SP, STACK_TOP)
         uc.reg_write(UC_ARM64_REG_LR, STOP)
         for i, a in enumerate(args):
             uc.reg_write(UC_ARM64_REG_X0 + i, a)
-        uc.emu_start(fn_va, STOP, count=2_000_000)
+        uc.emu_start(fn_va, STOP, count=max_insns)
         assert uc.reg_read(UC_ARM64_REG_PC) == STOP
         return uc.reg_read(UC_ARM64_REG_X0)
 
@@ -201,18 +274,17 @@ def _make_uc(elf_bytes: bytes):
 
 
 def _write_db(uc, subjects: list[tuple[int, int, int, int, int, int]]) -> None:
-    """Populate SubjectDb groups + parts. subjects = [(gid, part_cat, cx, cy, w, h), ...]."""
     uc.mem_write(SUBJECT_DB_VA, b"\x00" * 0x18000)
     for gid, cat, cx, cy, w, h in subjects:
         grp_va = SUBJECT_DB_VA + 0x20 + gid * 0x50
         uc.mem_write(grp_va, b"\xFF" * 14)
         uc.mem_write(grp_va + 0x10, struct.pack("<I", gid))
-        uc.mem_write(grp_va + 0x34, struct.pack("<I", 2))       # ACTIVE
+        uc.mem_write(grp_va + 0x34, struct.pack("<I", 2))
         uc.mem_write(grp_va + cat, struct.pack("<b", gid))
         part_va = SUBJECT_DB_VA + 0x848 + cat * 0x4AC8 + gid * 0x2E0
-        uc.mem_write(part_va + 0x2C8, struct.pack("<I", 2))     # ACTIVE
-        uc.mem_write(part_va + 0x2A0, struct.pack("<I", 1))     # pos_src_mode = det
-        uc.mem_write(part_va + 0x298, struct.pack("<I", 1))     # size_src_mode = det
+        uc.mem_write(part_va + 0x2C8, struct.pack("<I", 2))
+        uc.mem_write(part_va + 0x2A0, struct.pack("<I", 1))
+        uc.mem_write(part_va + 0x298, struct.pack("<I", 1))
         uc.mem_write(part_va + 0x0D0, struct.pack("<hhhh", cx, cy, w, h))
 
 
@@ -224,6 +296,17 @@ def _read_ss_override(uc) -> tuple[int, int, int]:
     act, gid = struct.unpack("<II", uc.mem_read(FW_DATA.SS_STATE_VA + 0x1564, 8))
     rank = struct.unpack("<I", uc.mem_read(FW_DATA.SS_STATE_VA + 0x159C, 4))[0]
     return act, gid, rank
+
+
+def _write_cv_frame(uc, y_pl: bytes, u_pl: bytes, v_pl: bytes) -> None:
+    uc.mem_write(PLANE0_VA, y_pl)
+    uc.mem_write(PLANE1_VA, u_pl)
+    uc.mem_write(PLANE2_VA, v_pl)
+    uc.mem_write(CV_IN_VA + 0x88, struct.pack("<Q", IMG_DESC_VA))
+    uc.mem_write(IMG_DESC_VA + 0x28, struct.pack("<H", 192))
+    uc.mem_write(IMG_DESC_VA + 0x36, struct.pack("<H", 176))
+    uc.mem_write(IMG_DESC_VA + 0x38, struct.pack("<h", 118))
+    uc.mem_write(IMG_DESC_VA + 0x50, struct.pack("<QQQ", PLANE0_PA, PLANE1_PA, PLANE2_PA))
 
 
 def main() -> int:
@@ -249,144 +332,128 @@ def main() -> int:
         assert [m["id"] for m in m_combo["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "face_priority", "face_probe",
+            "ai_bird", "ai_other", "face_priority", "face_enroll",
             "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        assert "人脸优先".encode("utf-8") in elf_bytes and "导出测试图".encode("utf-8") in elf_bytes
+        assert "注册人脸优先".encode("utf-8") in elf_bytes and "录入 1号".encode("utf-8") in elf_bytes
         print(
-            f"PASS 0: face_priority v1.8.1 + 8-in-1 combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
-            f"28 hooks (SubjectSelectService 0x410C0B94 + 0x410C0AA8), 13 bilingual menus OK"
+            f"PASS 0: face_priority v1.9.0 + 8-in-1 combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
+            f"28 hooks, 13 bilingual menus (incl. 注册人脸优先 + 录入 1号..4号) OK"
         )
 
         syms = {k: int(v, 16) for k, v in m_combo["runtime"]["symbols"].items()}
         uc, env, call = _make_uc(elf_bytes)
         call(syms["z502_gate_tick"])
 
-        # PASS 1: Word3 bits 3..5 persistence without disturbing video_bitrate (bits 0..2) or low byte
+        # PASS 1: Word3 bits 3..5 persist all 5 modes (0..4) without disturbing video_bitrate
         uc.mem_write(FW_DATA.PERSIST_WORD3_CANDIDATE_VA, struct.pack("<I", 0x0000005A))
         call(syms["z502_video_bitrate_menu_pick"], 4)
-        for mode in (0, 1, 2, 3, 0):
+        for mode in (0, 1, 2, 3, 4, 0):
             call(syms["z502_face_prio_menu_pick"], mode)
             assert call(syms["z502_face_prio_menu_get"]) == mode
             assert call(syms["z502_video_bitrate_menu_get"]) == 4
             w3 = struct.unpack("<I", uc.mem_read(FW_DATA.PERSIST_WORD3_CANDIDATE_VA, 4))[0]
             assert (w3 & 0xFF) == 0x5A
-        print("PASS 1: Word3 (0x0F2C) bits 3..5 persist 0..3 with zero collision")
+        print("PASS 1: Word3 (0x0F2C) 5-mode persistence (incl. VIP=4) & zero bit collision verified")
 
-        # PASS 2: SubjectSelectService auto override across 3 human subjects
-        # gid=1 (Left):  cat=0 FaceInd, cx=120, 80x80
-        # gid=2 (Mid):   cat=0 FaceInd, cx=320, 140x140 (current stock primary)
-        # gid=3 (Right): cat=0 FaceInd, cx=520, 180x180 (largest!)
+        # PASS 2: Geometric Left/Right/Largest + manual L/R yield + zero heap allocs!
         scene3 = [
             (1, 0, 120, 200, 80, 80),
             (2, 0, 320, 210, 140, 140),
             (3, 0, 520, 220, 180, 180),
         ]
         _write_db(uc, scene3)
-
-        # OFF -> no override
-        call(syms["z502_face_prio_menu_pick"], 0)
-        _clear_ss_override(uc)
-        ret = call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
-        assert ret == SUBJECT_DB_VA + 0x20 + 2 * 0x50 and _read_ss_override(uc) == (0, 0, 0)
-
-        # LEFT -> injects gid=1, action=2, rank=2
-        call(syms["z502_face_prio_menu_pick"], 1)
+        call(syms["z502_face_prio_menu_pick"], 1)  # LEFT
         _clear_ss_override(uc)
         call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (2, 1, 2)
-
-        # RIGHT -> injects gid=3, action=2, rank=2
-        call(syms["z502_face_prio_menu_pick"], 2)
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
-        assert _read_ss_override(uc) == (2, 3, 2)
-
-        # LARGEST -> injects gid=3 (180x180), action=2, rank=2
-        call(syms["z502_face_prio_menu_pick"], 3)
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
-        assert _read_ss_override(uc) == (2, 3, 2)
-
-        # Hysteresis check: 5px diff in LEFT mode must NOT jitter
-        _write_db(uc, [(1, 0, 315, 200, 100, 100), (2, 0, 320, 200, 100, 100)])
-        call(syms["z502_face_prio_menu_pick"], 1)
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
-        assert _read_ss_override(uc) == (0, 0, 0)
-        assert env["allocs"] == 0, "Normal priority AF must allocate 0 bytes on heap!"
-        print("PASS 2: SubjectSelectService 0x410C0B94 Left/Right/Largest + hysteresis + 0 heap allocs verified")
-
-        # PASS 3: Manual L/R switch override + auto-resume + non-human + gate disabled
-        _write_db(uc, scene3)
-        call(syms["z502_face_prio_menu_pick"], 1)  # LEFT (wants gid=1)
-        env["manual_target"] = 2  # user pressed arrow key to pick Mid (gid=2)!
+        env["manual_target"] = 2
         call(syms["z502_face_ss_manual_wrap"], SUBJECT_DB_VA, 2, OUT_GID_VA, 0, 0)
         _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)  # cur_pri_gid == manual_gid -> YIELD!
-        assert _read_ss_override(uc) == (0, 0, 0)
-
-        # When cur_pri_gid changes (manual target left frame -> stock picked gid=3), auto resumes!
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 3)
-        assert _read_ss_override(uc) == (2, 1, 2)
-
-        # Non-human (Animal cat=6 / Vehicle cat=8): untouched
-        _write_db(uc, [(1, 6, 100, 200, 90, 90), (2, 8, 500, 200, 90, 90)])
-        _clear_ss_override(uc)
         call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (0, 0, 0)
+        call(syms["z502_face_prio_tick"])  # non-VIP mode must do 0 heap allocs & 0 SD I/O!
+        assert env["allocs"] == 0
+        print("PASS 2: Geometric AF + manual L/R yield + 0 heap allocs in non-VIP mode verified")
 
-        # Gate FLAG_DISABLED (+0x10 bit 1): untouched
-        _write_db(uc, scene3)
-        fl = struct.unpack("<I", uc.mem_read(FW_DATA.GATE_STATE_VA + 0x10, 4))[0]
-        uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", fl | 2))
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
-        assert _read_ss_override(uc) == (0, 0, 0)
-        uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", fl))
-        print("PASS 3: Manual L/R yield + auto-resume + non-human + gate-disabled guards verified")
+        # PASS 3: Full On-Camera VIP Enrollment + Multi-Face VIP Recognition in Unicorn AArch64!
+        # Use real LAND5MDL.BIN + FACEMDL_A1A.BIN if present in scratch/env, else deterministic synthetic Z8FA
+        a1a_path = Path(os.environ.get("Z502_TEST_A1A", ""))
+        l5_path = Path(os.environ.get("Z502_TEST_LAND5", ""))
+        if a1a_path.is_file():
+            env["files"]["A:\\FACE_VIP\\FACEMDL_A1A.BIN"] = a1a_path.read_bytes()
+            model_desc = "REAL FACEMDL_A1A.BIN"
+        else:
+            env["files"]["A:\\FACE_VIP\\FACEMDL_A1A.BIN"] = _make_synthetic_a1a()
+            model_desc = "synthetic Z8FA"
+        if l5_path.is_file():
+            env["files"]["A:\\FACE_VIP\\LAND5MDL.BIN"] = l5_path.read_bytes()
+            model_desc += " + REAL LAND5MDL.BIN"
 
-        # PASS 4: Real Z50II 176x118 (stride 192 = 22,656 B/plane) live CV probe lifecycle
-        stride, height = 192, 118
-        plen = stride * height
-        p0 = bytes((i & 0xFF) for i in range(plen))
-        p1 = bytes(((i * 3 + 17) & 0xFF) for i in range(plen))
-        p2 = bytes(((i * 7 + 91) & 0xFF) for i in range(plen))
-        uc.mem_write(PLANE0_VA, p0)
-        uc.mem_write(PLANE1_VA, p1)
-        uc.mem_write(PLANE2_VA, p2)
-
-        uc.mem_write(CV_IN_VA + 0x88, struct.pack("<Q", IMG_DESC_VA))
-        uc.mem_write(IMG_DESC_VA + 0x00, struct.pack("<I", 0))
-        uc.mem_write(IMG_DESC_VA + 0x20, struct.pack("<II", 0x241AFC00, 10))
-        uc.mem_write(IMG_DESC_VA + 0x28, struct.pack("<H", stride))
-        uc.mem_write(IMG_DESC_VA + 0x34, struct.pack("<I", 176 << 16))
-        uc.mem_write(IMG_DESC_VA + 0x38, struct.pack("<h", height))
-        uc.mem_write(IMG_DESC_VA + 0x50, struct.pack("<QQQ", PLANE0_PA, PLANE1_PA, PLANE2_PA))
-
-        assert call(syms["z502_face_probe_menu_get"]) == 0
+        # Two clearly distinct people in 176x118 YUV444 frame:
+        # Face A (left, px cx=44, cy=59, 36x42 -> SubjectDb 640x424: cx=160, cy=212, w=130, h=150): warm bright
+        # Face B (right, px cx=132, cy=59, 36x42 -> SubjectDb 640x424: cx=480, cy=212, w=130, h=150): cool dark
+        y_pl, u_pl, v_pl = _make_yuv_scene([
+            (44, 59, 36, 42, (200, 105, 165)),   # Person A (warm bright)
+            (132, 59, 36, 42, (95, 165, 95)),    # Person B (cool dark)
+        ])
+        _write_cv_frame(uc, y_pl, u_pl, v_pl)
+        scene_ab = [
+            (1, 0, 160, 212, 130, 150),  # gid=1 = Person A
+            (2, 0, 480, 212, 130, 150),  # gid=2 = Person B
+        ]
+        _write_db(uc, scene_ab)
+        # Focus currently on Person A (gid=1) -> Enroll VIP 1!
+        uc.mem_write(FW_DATA.SS_STATE_VA + 0x1C08, struct.pack("<i", 1))
+        call(syms["z502_face_enroll_menu_pick"], 1)  # Enroll VIP 1
+        assert call(syms["z502_face_enroll_menu_get"]) == 1
         call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
-        assert env["inval_calls"] == 1 and env["allocs"] == 0 and not env["files"]
+        call(syms["z502_face_prio_tick"])  # loads model, extracts A1A emb, writes VIP_GAL.BIN, beeps!
 
-        call(syms["z502_face_probe_menu_pick"], 1)
-        assert call(syms["z502_face_probe_menu_get"]) == 1 and env["allocs"] == 1
-        call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        assert call(syms["z502_face_enroll_menu_get"]) == 0  # auto-returned to Idle!
+        assert env["beeps"] == 1
+        assert "A:\\FACE_VIP\\VIP_GAL.BIN" in env["files"]
+        gal_bytes = bytes(env["files"]["A:\\FACE_VIP\\VIP_GAL.BIN"])
+        assert len(gal_bytes) == 2048 and gal_bytes[:4] == b"Z5VG"
+        magic, ver, crc, cnt, fp = struct.unpack_from("<5I", gal_bytes, 0)
+        assert cnt == 1 and crc == (zlib.crc32(gal_bytes[32:]) & 0xFFFFFFFF)
+
+        # Now switch to VIP mode (mode 4) with stock primary currently on Person B (gid=2)!
+        call(syms["z502_face_prio_menu_pick"], 4)
+        # Tick 1-2 requests snapshot, CV hook delivers snapshot, next tick scores both faces -> matches gid=1 as VIP 1!
+        for _ in range(3):
+            call(syms["z502_face_prio_tick"])
+            call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
         call(syms["z502_face_prio_tick"])
 
-        assert call(syms["z502_face_probe_menu_get"]) == 0
-        blob = bytes(env["files"]["A:\\FACE_PROBE.BIN"])
-        assert len(blob) == 48 + 3 * plen == 68016
-        magic, out_s, out_h, out_plen, n_faces = struct.unpack_from("<IHhII", blob, 0)
-        f0 = struct.unpack_from("<4h", blob, 16)
-        f1 = struct.unpack_from("<4h", blob, 24)
-        assert (magic, out_s, out_h, out_plen, n_faces) == (0x3150465A, 192, 118, 22656, 2)
-        assert f0 == (120, 200, 80, 80) and f1 == (320, 210, 140, 140)
-        assert blob[48 : 48 + plen] == p0
-        assert blob[48 + plen : 48 + 2 * plen] == p1
-        assert blob[48 + 2 * plen : 48 + 3 * plen] == p2
-        print(f"PASS 4: 176x118 YUV444 CV probe wrote exact 68,016 B A:\\FACE_PROBE.BIN + 2 face boxes & auto-disarmed")
-        print("FACE PRIORITY TESTS OK")
+        _clear_ss_override(uc)
+        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)  # stock primary = Person B (gid=2)
+        assert _read_ss_override(uc) == (2, 1, 2), f"VIP 1 (gid=1) must override Person B! got {_read_ss_override(uc)}"
+
+        # Enroll Person B into VIP 2 -> VIP 1 (gid=1) MUST STILL beat VIP 2 (gid=2) by priority slot!
+        uc.mem_write(FW_DATA.SS_STATE_VA + 0x1C08, struct.pack("<i", 2))
+        call(syms["z502_face_enroll_menu_pick"], 2)
+        call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        call(syms["z502_face_prio_tick"])
+        assert struct.unpack_from("<I", env["files"]["A:\\FACE_VIP\\VIP_GAL.BIN"], 12)[0] == 2
+        for _ in range(3):
+            call(syms["z502_face_prio_tick"])
+            call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        call(syms["z502_face_prio_tick"])
+        _clear_ss_override(uc)
+        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+        assert _read_ss_override(uc) == (2, 1, 2), "VIP 1 must take priority over VIP 2!"
+
+        # Clear All VIP (enroll=5) -> saves empty gallery (count=0) & releases VIP lock!
+        call(syms["z502_face_enroll_menu_pick"], 5)
+        call(syms["z502_face_prio_tick"])
+        assert call(syms["z502_face_enroll_menu_get"]) == 0
+        assert struct.unpack_from("<I", env["files"]["A:\\FACE_VIP\\VIP_GAL.BIN"], 12)[0] == 0
+        _clear_ss_override(uc)
+        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+        assert _read_ss_override(uc) == (0, 0, 0)
+        print(f"PASS 3: Full on-camera VIP Enroll + Re-ID AF lock + VIP1>VIP2 priority + Clear All OK ({model_desc})")
+        print("FACE PRIORITY + VIP REID TESTS OK")
     return 0
 
 

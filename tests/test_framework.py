@@ -230,7 +230,7 @@ def test_build_shutter_sound_preset() -> None:
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "face_priority", "face_probe", "video_orient", "gyro_gcsv", "video_bitrate",
+            "ai_bird", "ai_other", "face_priority", "face_enroll", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)

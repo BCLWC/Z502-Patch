@@ -76,7 +76,8 @@ class FW_DATA:
     CV_SVC_STATE_VA = 0x0A03CF34F0      # CvAlgorithmService singleton (+0x9B0 = 0xB84 B SelectionList)
     CV_SELECTION_LIST_VA = 0x0A03CF3EA0 # 0x0A03CF34F0 + 0x9B0
     SUBJECT_DB_PTR_VA = 0x0A03CF5258    # SubjectDb** (returned by 0x40FBAE04)
-    SS_STATE_VA = 0x0A049CC430          # SubjectSelectService singleton (+0x159C = manual_switch_reason)
+    SS_STATE_VA = 0x0A049CC430          # SubjectSelectService singleton (+0x1564/+0x1568/+0x159C)
+    SS_COORD_BOUNDS_VA = 0x0A049D7E80   # u16[2] (coord_w, coord_h) written by 0x410D06E4
     BATT_SLOT_ADDRS = (
         0x0A02837BC4,                   # 0xA02837B08 + 0xBC (view 0x15 item[2]+0x1C)
         0x0A02837D54,                   # 0xA02837C98 + 0xBC (view 0x16 item[2]+0x1C)

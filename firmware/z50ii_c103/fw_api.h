@@ -54,6 +54,7 @@
 #define FW_CV_SELECTION_LIST_VA   0x0A03CF3EA0ULL /* 0x0A03CF34F0 + 0x9B0 (0xB84 B) */
 #define FW_SUBJECT_DB_PTR_VA      0x0A03CF5258ULL /* SubjectDb** */
 #define FW_SS_STATE_VA            0x0A049CC430ULL /* SubjectSelectService singleton */
+#define FW_SS_COORD_BOUNDS_VA     0x0A049D7E80ULL /* u16[2] live (coord_w, coord_h) @ 0x410D06E4 */
 
 #define FW_PROP_SHUTTER_EN_VA     0x0A03E7CD88ULL /* setting 0x220A */
 #define FW_PROP_SHUTTER_TYPE_VA   0x0A03E70D28ULL /* setting 0x02001BBA */
