@@ -22,4 +22,11 @@ void     z502_frame_guides_menu_pick(uint32_t idx);
 void     z502_frame_guides_rec_flush_hook(uint32_t is_evf);
 void     z502_frame_guides_draw(uint32_t view_id);
 
+/* Compute true cropped video dimensions & even-pixel margins for active mode.
+ * Returns 1 if a crop mode is active and valid, 0 if Off or no crop needed. */
+uint32_t z502_frame_guides_crop_dims(uint32_t pic_w, uint32_t pic_h,
+                                     uint32_t *out_w, uint32_t *out_h,
+                                     uint32_t *out_left, uint32_t *out_right,
+                                     uint32_t *out_top, uint32_t *out_bot);
+
 #endif /* Z502_FRAME_GUIDES_H */

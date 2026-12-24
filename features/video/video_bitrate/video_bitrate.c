@@ -20,6 +20,12 @@ typedef uint32_t (*vbr_check_fn_t)(void *pop);
 
 #define VBR_STOCK_CHECK ((vbr_check_fn_t)(uintptr_t)FW_FN_VPU_CHECK_ENC_PARAM)
 
+extern uint32_t z502_frame_guides_crop_dims(uint32_t pic_w, uint32_t pic_h,
+                                            uint32_t *out_w, uint32_t *out_h,
+                                            uint32_t *out_left, uint32_t *out_right,
+                                            uint32_t *out_top, uint32_t *out_bot)
+    __attribute__((weak));
+
 static const uint8_t k_scale_num[Z502_VBR_COUNT] = { 4u, 2u, 3u, 5u, 6u, 8u };
 /* Effective multipliers (num / 4): 1.00x, 0.50x, 0.75x, 1.25x, 1.50x, 2.00x */
 
@@ -60,10 +66,6 @@ uint32_t z502_video_bitrate_check_param(void *pop) {
     if (pop == NULL || !z502_gate_allows_features()) {
         return VBR_STOCK_CHECK(pop);
     }
-    uint32_t mode = load_mode();
-    if (mode == Z502_VBR_STOCK) {
-        return VBR_STOCK_CHECK(pop);
-    }
 
     uint8_t *p = (uint8_t *)pop;
     uint32_t fmt = *(const uint32_t *)(p + Z502_VPU_OFF_FORMAT);
@@ -76,13 +78,45 @@ uint32_t z502_video_bitrate_check_param(void *pop) {
         return VBR_STOCK_CHECK(pop);
     }
 
-    uint32_t target_br = scale_bitrate(orig_br, fps_info, mode);
-    *(uint32_t *)(p + Z502_VPU_OFF_BITRATE) = target_br;
+    /* 1. Optional custom bitrate scaling */
+    uint32_t mode = load_mode();
+    if (mode != Z502_VBR_STOCK) {
+        *(uint32_t *)(p + Z502_VPU_OFF_BITRATE) = scale_bitrate(orig_br, fps_info, mode);
+    }
+
+    /* 2. Optional H.264 hardware SPS frame_crop_*_offset (byte-verified 0x40C41834/0x40C4676C) */
+    uint32_t crop_applied = 0u;
+    uint32_t orig_cf = 0u, orig_cl = 0u, orig_cr = 0u, orig_ct = 0u, orig_cb = 0u;
+    if (fmt == 0u && z502_frame_guides_crop_dims) {
+        uint32_t pic_w = *(const uint32_t *)(p + 0x14u);
+        uint32_t pic_h = *(const uint32_t *)(p + 0x18u);
+        uint32_t cl = 0u, cr = 0u, ct = 0u, cb = 0u;
+        if (z502_frame_guides_crop_dims(pic_w, pic_h, NULL, NULL, &cl, &cr, &ct, &cb)) {
+            orig_cf = *(const uint32_t *)(p + 0xB8u);
+            orig_cl = *(const uint32_t *)(p + 0xBCu);
+            orig_cr = *(const uint32_t *)(p + 0xC0u);
+            orig_ct = *(const uint32_t *)(p + 0xC4u);
+            orig_cb = *(const uint32_t *)(p + 0xC8u);
+            *(uint32_t *)(p + 0xB8u) = 1u;
+            *(uint32_t *)(p + 0xBCu) = cl;
+            *(uint32_t *)(p + 0xC0u) = cr;
+            *(uint32_t *)(p + 0xC4u) = ct;
+            *(uint32_t *)(p + 0xC8u) = cb;
+            crop_applied = 1u;
+        }
+    }
 
     uint32_t rc = VBR_STOCK_CHECK(pop);
     if (rc != 0u) {
-        /* Fail-safe rollback: never block recording if Wave5 validator rejects scaled rate */
+        /* Fail-safe rollback: never block recording if Wave5 validator rejects params */
         *(uint32_t *)(p + Z502_VPU_OFF_BITRATE) = orig_br;
+        if (crop_applied) {
+            *(uint32_t *)(p + 0xB8u) = orig_cf;
+            *(uint32_t *)(p + 0xBCu) = orig_cl;
+            *(uint32_t *)(p + 0xC0u) = orig_cr;
+            *(uint32_t *)(p + 0xC4u) = orig_ct;
+            *(uint32_t *)(p + 0xC8u) = orig_cb;
+        }
         rc = VBR_STOCK_CHECK(pop);
     }
     return rc;

@@ -38,8 +38,8 @@ class FrameGuidesFeature(Feature):
         return [
             MenuItemSpec(
                 id="frame_guides",
-                title="Frame Guides",
-                title_zh="构图参考线",
+                title="Video Aspect Crop",
+                title_zh="视频画幅裁切",
                 options=(
                     "Off",
                     "9:16 Vertical",

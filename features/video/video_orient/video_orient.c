@@ -24,6 +24,12 @@ typedef uint32_t (*vo_posture_orient_fn)(uint32_t id, const uint32_t vec[3]);
 #define VO_POSTURE_GET_ID    ((vo_posture_id_fn)(uintptr_t)FW_FN_POSTURE_GET_ID)
 #define VO_POSTURE_TO_ORIENT ((vo_posture_orient_fn)(uintptr_t)FW_FN_POSTURE_TO_ORIENT)
 
+extern uint32_t z502_frame_guides_crop_dims(uint32_t pic_w, uint32_t pic_h,
+                                            uint32_t *out_w, uint32_t *out_h,
+                                            uint32_t *out_left, uint32_t *out_right,
+                                            uint32_t *out_top, uint32_t *out_bot)
+    __attribute__((weak));
+
 /* Standard ISO 14496-12 / QuickTime 3x3 Big-Endian display matrices (36 B each):
  *   [a, b, u, c, d, v, x, y, w] with 1.0 = 0x00010000, -1.0 = 0xFFFF0000, w = 0x40000000 */
 
@@ -99,6 +105,23 @@ void *z502_video_orient_tkhd_matrix(void *dst, const void *src, uint32_t len) {
     const void *chosen = src;
     if (len == 36u && z502_gate_allows_features()) {
         chosen = (const void *)select_matrix(src);
+        /* Also apply Video Aspect Crop to Track-1 tkhd display width/height
+         * (at x19+0x518 / x19+0x51C where dst == x19+0x12C, verified 0x40CF1E80) */
+        if (z502_frame_guides_crop_dims && (uintptr_t)dst >= 0x0A00000000ull) {
+            uint8_t *x19 = (uint8_t *)dst - 0x12Cu;
+            uint32_t raw_w = *(const uint32_t *)(x19 + 0x518u);
+            uint32_t raw_h = *(const uint32_t *)(x19 + 0x51Cu);
+            if ((raw_w & 0xFFFFu) == 0u && (raw_h & 0xFFFFu) == 0u) {
+                uint32_t pw = raw_w >> 16;
+                uint32_t ph = raw_h >> 16;
+                uint32_t cw = 0u, ch = 0u;
+                if (pw >= 640u && pw <= 8192u && ph >= 360u && ph <= 8192u &&
+                    z502_frame_guides_crop_dims(pw, ph, &cw, &ch, NULL, NULL, NULL, NULL)) {
+                    *(uint32_t *)(x19 + 0x518u) = cw << 16;
+                    *(uint32_t *)(x19 + 0x51Cu) = ch << 16;
+                }
+            }
+        }
     }
     return VO_MUX_MEMCPY(dst, chosen, len);
 }
