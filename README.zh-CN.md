@@ -25,13 +25,14 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.9.2-c103`）
+## 预编译发布包（最新版：`v1.9.3-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md)（最新版 — 仿 Z8 按快门拍照即录入 VIP 人脸 + 尺寸质量门控）**：
-  - `Z50II-C103-combo.zplugin`（`146,012 B`）：全功能八合一合体包（含拍照即录入 VIP 人脸 & 防发飘多人脸优先），13 项中英双语原生菜单（29 处 Hook）。
-  - `Z50II-C103-face_priority.zplugin`（`38,322 B`）：独立多人脸优先 + 拍照即录入 VIP 版。
+- **[`releases/v1.9.3-c103/`](releases/v1.9.3-c103/RELEASE-README.md)（最新版 — 秒开机热修：消除 6.68 MB 开机 CRC 卡顿 + VIP 开机 1 秒延时加载）**：
+  - `Z50II-C103-combo.zplugin`（`146,205 B`）：全功能八合一合体包（含秒开机优化、拍照即录入 VIP 人脸 & 防发飘多人脸优先），13 项中英双语原生菜单（29 处 Hook）。
+  - `Z50II-C103-face_priority.zplugin`（`38,378 B`）：独立多人脸优先 + 拍照即录入 VIP 版。
+- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md)**：仿 Z8 按快门拍照即录入 VIP 人脸 + 尺寸质量门控（`Z50II-C103-combo.zplugin` `146,012 B`）。
 - **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)**：防发飘 4 帧防抖 + 18 帧冷却 + 方向键切人 30 帧宽限期热修（`Z50II-C103-combo.zplugin` `145,690 B`）。
 - **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**：首发机内 VIP 人脸注册与识别对焦（`Z50II-C103-combo.zplugin` `145,370 B`）。
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**：真机已验证 `SubjectSelectService` 多人脸优先热修版（`Z50II-C103-combo.zplugin` `128,290 B`）。

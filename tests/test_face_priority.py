@@ -450,6 +450,8 @@ def main() -> int:
         assert cnt == 1 and crc == (zlib.crc32(gal_bytes[32:]) & 0xFFFFFFFF)
 
         # Now switch to VIP mode (mode 4) with stock primary currently on Person B (gid=2)!
+        for _ in range(10):
+            call(syms["z502_gate_tick"])  # advance past 1.0s boot grace window
         call(syms["z502_face_prio_menu_pick"], 4)
         # Tick 1-2 requests snapshot, CV hook delivers snapshot, next tick scores both faces -> matches gid=1 as VIP 1!
         for _ in range(3):

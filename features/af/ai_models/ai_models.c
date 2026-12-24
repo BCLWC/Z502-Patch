@@ -466,9 +466,18 @@ void z502_ai_models_tick(void) {
     while (slot < Z502_AI_SLOT_COUNT && ((synced >> slot) & 1u)) {
         slot++;
     }
+    uint32_t live = (st >> Z502_AI_ST_LIVE_SHIFT) & Z502_AI_ALL_SLOTS;
+    /* Fast boot path: Nikon's IPU loader just populated DRAM from stock ROM.
+     * If this slot wants Stock (want_variant == NULL) and wasn't dirtied by a live
+     * menu switch, mark synced immediately instead of CRC-scanning 6.7 MB at boot! */
+    if (want_variant(slot) == NULL && ((live >> slot) & 1u) == 0u) {
+        st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
+        *ai_state() = st;
+        return;
+    }
     int rc = sync_slot(slot);
     st = state_load();
-    uint32_t live = (st >> Z502_AI_ST_LIVE_SHIFT) & Z502_AI_ALL_SLOTS;
+    live = (st >> Z502_AI_ST_LIVE_SHIFT) & Z502_AI_ALL_SLOTS;
     uint32_t retry = (st >> Z502_AI_ST_RETRY_SHIFT) & 0xFu;
 
     if (rc == Z502_AI_ERR_BUSY && retry < Z502_AI_MAX_BUSY_RETRY) {

@@ -25,13 +25,14 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.9.2-c103`)
+## Prebuilt Releases (Latest: `v1.9.3-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md) (Latest — Z8-Style Shoot-to-Enroll VIP Face Registration + Quality Gate)**:
-  - `Z50II-C103-combo.zplugin` (`146,012 B`): Full 8-in-1 with shoot-to-enroll VIP face registration & anti-jitter AF, 13 bilingual native menus (29 hooks).
-  - `Z50II-C103-face_priority.zplugin` (`38,322 B`): Standalone multi-face priority + shoot-to-enroll VIP face registration.
+- **[`releases/v1.9.3-c103/`](releases/v1.9.3-c103/RELEASE-README.md) (Latest — Instant Boot Hotfix: Eliminates 6.68 MB Startup CRC Freeze + 1 s Deferred VIP Load)**:
+  - `Z50II-C103-combo.zplugin` (`146,205 B`): Full 8-in-1 with instant boot, shoot-to-enroll VIP face registration & anti-jitter AF, 13 bilingual native menus (29 hooks).
+  - `Z50II-C103-face_priority.zplugin` (`38,378 B`): Standalone multi-face priority + shoot-to-enroll VIP face registration.
+- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md)**: Z8-Style Shoot-to-Enroll VIP Face Registration + Quality Gate (`Z50II-C103-combo.zplugin` `146,012 B`).
 - **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)**: Anti-jitter 4-frame debounce + 18-frame cooldown + 30-frame manual arrow-key grace (`Z50II-C103-combo.zplugin` `145,690 B`).
 - **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**: Initial On-Camera VIP Face Registration & Recognition AF (`Z50II-C103-combo.zplugin` `145,370 B`).
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**: Hardware-verified `SubjectSelectService` multi-face priority hotfix (`Z50II-C103-combo.zplugin` `128,290 B`).

@@ -689,8 +689,13 @@ void z502_face_prio_tick(void) {
     z502_fp_ctx_t *ctx = fp_get_ctx();
     uint32_t enroll_cmd = ctx ? ctx->enroll_cmd : Z502_FP_ENROLL_IDLE;
 
-    /* Zero boot lag & zero heap allocation unless VIP mode or Enroll is active! */
+    /* Zero boot lag & zero heap allocation unless VIP mode or Enroll is active!
+     * Also defer automatic boot-time VIP SD model load by 1.0 s (10 ticks) so
+     * power-on Live View & UI come up instantaneously. */
     if (mode != Z502_FP_MODE_VIP && enroll_cmd == Z502_FP_ENROLL_IDLE) {
+        return;
+    }
+    if (enroll_cmd == Z502_FP_ENROLL_IDLE && z502_gate_state()->ticks < 10u) {
         return;
     }
 
