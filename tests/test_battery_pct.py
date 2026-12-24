@@ -116,18 +116,18 @@ def main() -> int:
         assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "photo_crop", "battery_pct",
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct",
             "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        assert len(manifest["hooks"]) == 35  # 2 gate + 13 raw_precap + 8 photo_crop + 4 battery_pct + 1 lens_hud + 1 frame_guides + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
+        assert len(manifest["hooks"]) == 27  # 2 gate + 13 raw_precap + 4 battery_pct + 1 lens_hud + 1 frame_guides + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "photo_crop", "battery_pct",
+            "raw_precapture", "raw_precap_burst", "battery_pct",
             "lens_hud", "frame_guides",
             "ai_bird", "ai_other",
             "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        assert manifest["menu_items"][6]["target"] == "setup"
+        assert manifest["menu_items"][5]["target"] == "setup"
         # Verify all 4 SLOT_ADDRS hold 0x12B (299), NOT 0xC0!
         for slot_va in (0x0A02837BC4, 0x0A02837D54, 0x0A02837EE4, 0x0A02838074):
             off = slot_va - 0x0A02808000 + 0x04856000

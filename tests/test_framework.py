@@ -223,7 +223,7 @@ def test_build_shutter_sound_preset() -> None:
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "photo_crop", "battery_pct",
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct",
             "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["tick_fns"] == [
@@ -231,7 +231,7 @@ def test_build_shutter_sound_preset() -> None:
         ]
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "photo_crop", "battery_pct",
+            "raw_precapture", "raw_precap_burst", "battery_pct",
             "lens_hud", "frame_guides",
             "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
         ]

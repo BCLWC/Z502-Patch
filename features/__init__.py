@@ -60,7 +60,7 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "video_orient": ("gate", "fwver", "video_orient"),  # Vertical/rotated MP4/MOV tkhd display matrix + native Video menu (0x105) + 0x2EB badge
     "gyro_gcsv": ("gate", "fwver", "gyro_gcsv"),  # Hidden ICM-42605 200 Hz gyro wakeup + Gyroflow .MOV/.gcsv + Video menu (0x105) + 0x2EB badge
     "video_bitrate": ("gate", "fwver", "video_bitrate"),  # Wave5 H.265/H.264 custom bitrate scaling (0.5x..2.0x) + Video menu (0x105) + 0x2EB badge
-    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "photo_crop", "battery_pct", "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 10-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge (with Shutter Count)
+    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 9-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge (with Shutter Count)
     "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
     "full": ("gate", "loader"),  # placeholder until concrete features are ported
     "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader

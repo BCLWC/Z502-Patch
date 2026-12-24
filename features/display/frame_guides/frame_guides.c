@@ -204,15 +204,6 @@ void z502_frame_guides_rec_flush_hook(uint32_t is_evf) {
 __attribute__((used))
 void z502_frame_guides_draw(uint32_t view_id) {
     uint32_t mode = fg_get_mode();
-    uint32_t is_video = (view_id == 0x17u || view_id == 0x18u) ? 1u : 0u;
-    if (mode == Z502_FRAME_GUIDE_OFF && !is_video) {
-        /* Mirror active Photo Image Area+ (XPan / 2.39:1 / 4:5) as black bars in Photo Live View */
-        uint32_t pc = z502_persist_get_field_w3(
-            Z502_PERSIST_W3_PHOTO_CROP_SHIFT, Z502_PERSIST_W3_PHOTO_CROP_MASK, 0u);
-        if (pc == 1u) mode = FG_MODE_XPAN;
-        else if (pc == 2u) mode = Z502_FRAME_GUIDE_239_1;
-        else if (pc == 3u) mode = Z502_FRAME_GUIDE_4_5;
-    }
     if (mode == Z502_FRAME_GUIDE_OFF || !z502_gate_allows_features()) {
         return;
     }
@@ -220,6 +211,8 @@ void z502_frame_guides_draw(uint32_t view_id) {
     if (disp == 2u) {
         return; /* Info display screen, not Live View */
     }
+    /* Views 0x15=Photo LCD, 0x16=Photo EVF, 0x17=Video LCD, 0x18=Video EVF */
+    uint32_t is_video = (view_id == 0x17u || view_id == 0x18u) ? 1u : 0u;
     uint32_t is_evf = (disp == 1u || view_id == 0x16u || view_id == 0x18u) ? 1u : 0u;
     fg_render_now(mode, is_video, is_evf);
     OSD_FLUSH(is_evf);
