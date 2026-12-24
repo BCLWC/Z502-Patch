@@ -12,6 +12,7 @@ typedef unsigned long usize;
 
 #define PERSIST_WORD1 ((volatile u32 *)(usize)Z502_PERSIST_WORD1_VA)
 #define PERSIST_WORD2 ((volatile u32 *)(usize)Z502_PERSIST_WORD2_VA)
+#define PERSIST_WORD3 ((volatile u32 *)(usize)Z502_PERSIST_WORD3_VA)
 
 static u32 persist_get_cell(volatile u32 *cell, u32 shift, u32 mask, u32 default_val) {
     u16 payload = 0u;
@@ -79,4 +80,16 @@ u32 z502_persist_get_field_w2(u32 shift, u32 mask, u32 default_val) {
 
 void z502_persist_set_field_w2(u32 shift, u32 mask, u32 val) {
     persist_set_cell(PERSIST_WORD2, shift, mask, val);
+}
+
+int z502_persist_read_word3(u16 *out_payload) {
+    return z502_persist_decode_word(*PERSIST_WORD3, out_payload);
+}
+
+u32 z502_persist_get_field_w3(u32 shift, u32 mask, u32 default_val) {
+    return persist_get_cell(PERSIST_WORD3, shift, mask, default_val);
+}
+
+void z502_persist_set_field_w3(u32 shift, u32 mask, u32 val) {
+    persist_set_cell(PERSIST_WORD3, shift, mask, val);
 }

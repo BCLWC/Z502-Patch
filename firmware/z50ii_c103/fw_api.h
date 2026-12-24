@@ -55,7 +55,8 @@
 #define FW_PROP_06001B63_VA       0x0A03E70780ULL
 
 #define FW_PERSIST_WORD1_CAND_VA  0x0A03E6A1C4ULL /* item 0x0F0B (1 B in u32 cell) */
-#define FW_PERSIST_WORD2_CAND_VA  0x0A03E6A218ULL /* item 0x0F20 */
+#define FW_PERSIST_WORD2_CAND_VA  0x0A03E6A218ULL /* item 0x0F20 (1 B in u32 cell) */
+#define FW_PERSIST_WORD3_CAND_VA  0x0A03E6A248ULL /* item 0x0F2C (1 B in u32 cell) */
 
 /* ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ---- */
 #define FW_AI_MODELS_STATE_VA     0x0A0340BFF0ULL /* u32 sync word: last 4 B of slot 0xC3 (boot-cleared) */
@@ -97,6 +98,7 @@
 #define FW_FN_IMU_STOCK_READ      0x40C8C450ULL /* stock periodic IMU accel poll */
 #define FW_FN_IMU_WRITE_REG       0x40C8E158ULL /* int (reg, data, len) -> 1 on OK */
 #define FW_FN_VIDEO_TKHD_WRITER   0x40CF14ECULL /* Track-1 video tkhd writer at movie stop */
+#define FW_FN_VPU_CHECK_ENC_PARAM 0x40C414B8ULL /* Wave5 CheckEncOpenParam(EncOpenParam *pop) */
 #define FW_FN_DIR_OPEN            0x402E5F4CULL /* uint32_t (path, int32_t *fd) -> 0 */
 #define FW_FN_DIR_NEXT            0x402E5FFCULL /* uint32_t (fd, entry_0x220) -> 0 | 0x80000030 */
 #define FW_FN_DIR_CLOSE           0x402E604CULL /* uint32_t (fd) -> 0 */

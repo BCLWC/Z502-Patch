@@ -84,7 +84,8 @@ class FW_DATA:
     PROP_0X06001B63_VA = 0x0A03E70780
 
     PERSIST_WORD1_CANDIDATE_VA = 0x0A03E6A1C4  # item 0x0F0B (1 B in u32 cell)
-    PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20
+    PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20 (1 B in u32 cell)
+    PERSIST_WORD3_CANDIDATE_VA = 0x0A03E6A248  # item 0x0F2C (1 B in u32 cell in 0x43eb5a60)
 
     # ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ----
     AI_MODELS_STATE_VA = 0x0A0340BFF0   # u32 sync word in last 4 B of slot 0xC3 (inside BOOT_CLEAR range)
@@ -281,6 +282,7 @@ class FW_FUNCS:
     IMU_STOCK_READ = 0x40C8C450       # stock periodic IMU accel poll (called from 0x40C8E280)
     IMU_WRITE_REG = 0x40C8E158        # int (uint8_t reg, const uint8_t *data, uint32_t len) -> 1 on OK
     VIDEO_TKHD_WRITER = 0x40CF14EC    # Track-1 video tkhd writer (called once at movie stop from 0x40CF1060)
+    VPU_CHECK_ENC_OPEN_PARAM = 0x40C414B8  # Wave5 CheckEncOpenParam(EncOpenParam *pop), unique caller 0x40C44D8C
     DIR_OPEN = 0x402E5F4C             # uint32_t (path, int32_t *fd) -> 0 on OK
     DIR_NEXT = 0x402E5FFC             # uint32_t (fd, entry_0x220) -> 0 on entry, 0x80000030 on end
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
@@ -408,6 +410,8 @@ class FW_HOOKS:
     GYRO_FILE_OPEN_SITE = (0x402E2CA8, 0x402E2AA0)
     GYRO_FILE_CREAT_SITE = (0x402E2F58, 0x402E2AA0)
     GYRO_MOVIE_STOP_SITE = (0x40CF1060, 0x40CF14EC)
+    # Wave5 H.265/H.264 VPU_EncOpen -> CheckEncOpenParam(EncOpenParam *pop) unique call site
+    VIDEO_BITRATE_SITE = (0x40C44D8C, 0x40C414B8)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

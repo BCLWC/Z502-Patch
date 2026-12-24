@@ -116,13 +116,13 @@ def main() -> int:
         assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient", "gyro_gcsv",
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        assert len(manifest["hooks"]) == 24  # 2 gate + 13 raw_precap + 4 battery_pct + 1 video_orient + 4 gyro_gcsv
+        assert len(manifest["hooks"]) == 25  # 2 gate + 13 raw_precap + 4 battery_pct + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "video_orient", "gyro_gcsv",
+            "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["menu_items"][5]["target"] == "setup"
         # Verify all 4 SLOT_ADDRS hold 0x12B (299), NOT 0xC0!

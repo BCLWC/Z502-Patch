@@ -40,9 +40,17 @@
  *                                             2=90 CW, 3=270 CCW, 4=180)
  *   bits 11..12 Z502_PERSIST_W2_GYRO_GCSV     Gyroflow 200 Hz IMU mode (0=Off, 1=Embed .MOV,
  *                                             2=Sidecar .gcsv, 3=Both)
+ *
+ * Word3 = RAM mirror of item 0x0F2C at FW_PERSIST_WORD3_CAND_VA
+ * (0x0a03e6a248, identical type=0 len=1 1-byte-in-u32 cell in 0x43eb5a60).
+ * Same magic (0xA000) + CRC-8 (poly 0x07) layout, providing 13 additional bits:
+ *   bits 0..2   Z502_PERSIST_W3_VIDEO_BITRATE Video encoder bitrate scale (0=Stock 1.0x,
+ *                                             1=0.5x, 2=0.75x, 3=1.25x, 4=1.5x, 5=2.0x)
+ *   bits 3..12  reserved (keep zero until explicitly allocated)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
+#define Z502_PERSIST_WORD3_VA             FW_PERSIST_WORD3_CAND_VA /* 0x0a03e6a248 */
 #define Z502_PERSIST_MAGIC_MASK           0xE000u
 #define Z502_PERSIST_MAGIC_VAL            0xA000u
 #define Z502_PERSIST_F_GATE_OFF_SHIFT     0u
@@ -74,6 +82,10 @@
 #define Z502_PERSIST_W2_GYRO_GCSV_SHIFT    11u
 #define Z502_PERSIST_W2_GYRO_GCSV_MASK     0x3u
 
+/* Word3 (item 0x0F2C) bit fields */
+#define Z502_PERSIST_W3_VIDEO_BITRATE_SHIFT 0u
+#define Z502_PERSIST_W3_VIDEO_BITRATE_MASK  0x7u
+
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);
 unsigned int z502_persist_encode_word(unsigned int old_word, unsigned short payload);
@@ -83,5 +95,8 @@ void         z502_persist_set_field(unsigned int shift, unsigned int mask, unsig
 int          z502_persist_read_word2(unsigned short *out_payload);
 unsigned int z502_persist_get_field_w2(unsigned int shift, unsigned int mask, unsigned int default_val);
 void         z502_persist_set_field_w2(unsigned int shift, unsigned int mask, unsigned int val);
+int          z502_persist_read_word3(unsigned short *out_payload);
+unsigned int z502_persist_get_field_w3(unsigned int shift, unsigned int mask, unsigned int default_val);
+void         z502_persist_set_field_w3(unsigned int shift, unsigned int mask, unsigned int val);
 
 #endif /* Z502_PERSIST_H */

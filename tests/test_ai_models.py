@@ -296,7 +296,7 @@ def main() -> int:
         assert [m["id"] for m in m_combo["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "video_orient", "gyro_gcsv",
+            "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         ai_menus = [m for m in m_combo["menu_items"] if m["id"].startswith("ai_")]
         assert ai_menus[0]["title"] == "Bird AF Model" and ai_menus[1]["title"] == "Other AF Models"
