@@ -115,11 +115,12 @@ def main() -> int:
         assert not parse_sections(elf_bytes, wanted=(".data", ".bss"))
         assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
-        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"]
+        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"]
         assert len(manifest["hooks"]) == 19  # 2 gate + 13 raw_precap + 4 battery_pct
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
+            "ai_bird", "ai_other",
         ]
         assert manifest["menu_items"][5]["target"] == "setup"
         # Verify all 4 SLOT_ADDRS hold 0x12B (299), NOT 0xC0!

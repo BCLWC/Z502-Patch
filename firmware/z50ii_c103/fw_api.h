@@ -52,10 +52,27 @@
 #define FW_PERSIST_WORD1_CAND_VA  0x0A03E6A1C4ULL /* item 0x0F0B (1 B in u32 cell) */
 #define FW_PERSIST_WORD2_CAND_VA  0x0A03E6A218ULL /* item 0x0F20 */
 
+/* ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ---- */
+#define FW_AI_MODELS_STATE_VA     0x0A0340BFF0ULL /* u32 sync word: last 4 B of slot 0xC3 (boot-cleared) */
+#define FW_AI_MODELS_STATE_SIZE   4u
+#define FW_IPU_POOL_BASE_PTR_VA   0x0A02F9B8B8ULL /* u64 pool base (set by 0x40c9ac88; stock 0x0a00200000) */
+#define FW_IPU_DESC_PTR_VA        0x0A02F9B938ULL /* u64 desc = pool + 0x7E0000 (getter 0x40c9b870) */
+#define FW_IPU_LOAD_CNT_VA        0x0A02F9B940ULL /* u32 models loaded (loader 0x40c9ae5c caps at 15) */
+#define FW_IPU_MTX_SVC_VA         0x0A02F98B88ULL /* u32 handle of "MTX_IPUSVC" (created 0x40c99aa8) */
+#define FW_IPU_POOL_BYTES         0x01220000u     /* 0x40c9a7a8 / getter 0x40c9ac80 */
+#define FW_IPU_POOL_LO            0x0A00000000ULL
+#define FW_IPU_POOL_HI            0x0A20000000ULL
+#define FW_IPU_MIN_LOAD_COUNT     15u
+
 /* ---- Verified firmware functions ---- */
 #define FW_FN_HEAP_ALLOC          0x40D31130ULL /* w0=bytes, w1=pool */
 #define FW_FN_HEAP_FREE           0x40D31170ULL
 #define FW_FN_DCACHE_CIVAC        0x40D3070CULL
+#define FW_FN_DCACHE_CLEAN        0x40D306F0ULL /* (va, len): used by stock IPU loader after model copy */
+#define FW_FN_OS_MTX_UNLOCK       0x40D31388ULL /* (u32 *handle) */
+#define FW_FN_OS_MTX_LOCK         0x40D3139CULL /* (u32 *handle) -> 1 on success (blocking) */
+#define FW_FN_OS_MTX_TIMEDLOCK    0x40D313C0ULL /* (u32 *handle, int tmo) -> 1 on success; tmo 0 = poll */
+#define FW_FN_OS_SLEEP_MS         0x40D32374ULL /* (u32 ms) */
 #define FW_FN_FILE_OPEN           0x402E2C60ULL
 #define FW_FN_FILE_READ           0x402E2D60ULL
 #define FW_FN_FILE_CLOSE          0x402E2CC0ULL

@@ -33,7 +33,10 @@
  * (0x0a03e6a218, identical type=0 len=1 1-byte-in-u32 cell in 0x43eb5938).
  * Same magic (0xA000) + CRC-8 (poly 0x07) layout, providing 13 additional bits:
  *   bits 0..1   Z502_PERSIST_W2_PRECAP_BURST  Pre-Release Burst tier (0=Stock, 1=2x, 2=Max)
- *   bits 2..12  reserved (keep zero until explicitly allocated)
+ *   bits 2..4   Z502_PERSIST_W2_AI_BIRD       Bird AF model (0=Stock, 1=V4, 2=V3, 3=V2, 4=V3 Cal)
+ *   bits 5..7   Z502_PERSIST_W2_AI_OTHER      Other AF models preset (0=Stock, 1=All, 2=Animal,
+ *                                             3=Airplane, 4=People+Vehicle)
+ *   bits 8..12  reserved (keep zero until explicitly allocated)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
@@ -59,6 +62,10 @@
 /* Word2 (item 0x0F20) bit fields */
 #define Z502_PERSIST_W2_PRECAP_BURST_SHIFT 0u
 #define Z502_PERSIST_W2_PRECAP_BURST_MASK  0x3u
+#define Z502_PERSIST_W2_AI_BIRD_SHIFT      2u
+#define Z502_PERSIST_W2_AI_BIRD_MASK       0x7u
+#define Z502_PERSIST_W2_AI_OTHER_SHIFT     5u
+#define Z502_PERSIST_W2_AI_OTHER_MASK      0x7u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);

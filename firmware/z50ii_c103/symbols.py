@@ -81,6 +81,19 @@ class FW_DATA:
     PERSIST_WORD1_CANDIDATE_VA = 0x0A03E6A1C4  # item 0x0F0B (1 B in u32 cell)
     PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20
 
+    # ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ----
+    AI_MODELS_STATE_VA = 0x0A0340BFF0   # u32 sync word in last 4 B of slot 0xC3 (inside BOOT_CLEAR range)
+    AI_MODELS_STATE_SIZE = 4
+    IPU_POOL_BASE_PTR_VA = 0x0A02F9B8B8 # u64 pool base (stored by 0x40c9ac88; stock pool 0x0a00200000)
+    IPU_DESC_PTR_VA = 0x0A02F9B938      # u64 desc = pool + 0x7E0000 (getter 0x40c9b870)
+    IPU_LOAD_CNT_VA = 0x0A02F9B940      # u32 loaded-model counter (0x40c9ae5c, done when > 14)
+    IPU_MTX_SVC_VA = 0x0A02F98B88       # u32 handle of "MTX_IPUSVC" (0x428c0000, created at 0x40c99aa8)
+    IPU_POOL_BYTES = 0x01220000         # 0x40c9a7a8 / getter 0x40c9ac80
+    IPU_POOL_LO = 0x0A00000000
+    IPU_POOL_HI = 0x0A20000000
+    IPU_MIN_LOAD_COUNT = 15
+    IPU_PCNNP_TABLE_VA = 0x0A028135C0   # 10 x 0x18 B (rom_start, rom_end, aligned_span)
+
     CYCLIC_TABLE_VA = 0x0A0357A420    # runtime cyclic-timer callback table, 7 slots x 0x18 B
     CYCLIC_SLOT_COUNT = 7
     CYCLIC_SLOT_STRIDE = 0x18         # +0x00 u8 active, +0x08 fn, +0x10 arg
@@ -239,6 +252,11 @@ class FW_FUNCS:
     HEAP_ALLOC = 0x40D31130
     HEAP_FREE = 0x40D31170
     DCACHE_CIVAC = 0x40D3070C
+    DCACHE_CLEAN = 0x40D306F0         # (va, len): stock IPU loader flush after model copy
+    OS_MTX_UNLOCK = 0x40D31388        # (u32 *handle)
+    OS_MTX_LOCK = 0x40D3139C          # (u32 *handle) -> 1 on success (blocking)
+    OS_MTX_TIMEDLOCK = 0x40D313C0     # (u32 *handle, tmo) -> 1 on success; tmo 0 = poll (cbz w1 @0x401803cc)
+    OS_SLEEP_MS = 0x40D32374          # (u32 ms) (snor-investigation: 0x40d32374(10) poll loop)
     FILE_OPEN = 0x402E2C60
     FILE_READ = 0x402E2D60
     FILE_CLOSE = 0x402E2CC0

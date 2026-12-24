@@ -57,8 +57,25 @@ def test_target_consistency() -> None:
         ("FW_FN_A2_STOCK_PRE_COUNT", "A2_STOCK_PRE_COUNT"),
         ("FW_FN_HUD_ICON_DRAW", "HUD_ICON_DRAW"),
         ("FW_FN_HUD_TEXT_DRAW", "HUD_TEXT_DRAW"),
+        ("FW_FN_DCACHE_CLEAN", "DCACHE_CLEAN"),
+        ("FW_FN_OS_MTX_UNLOCK", "OS_MTX_UNLOCK"),
+        ("FW_FN_OS_MTX_LOCK", "OS_MTX_LOCK"),
+        ("FW_FN_OS_MTX_TIMEDLOCK", "OS_MTX_TIMEDLOCK"),
+        ("FW_FN_OS_SLEEP_MS", "OS_SLEEP_MS"),
     ):
         assert int(defs[c_name].rstrip("ULL"), 16) == getattr(sym.FW_FUNCS, py_name)
+    for c_name, py_name in (
+        ("FW_AI_MODELS_STATE_VA", "AI_MODELS_STATE_VA"),
+        ("FW_IPU_POOL_BASE_PTR_VA", "IPU_POOL_BASE_PTR_VA"),
+        ("FW_IPU_DESC_PTR_VA", "IPU_DESC_PTR_VA"),
+        ("FW_IPU_LOAD_CNT_VA", "IPU_LOAD_CNT_VA"),
+        ("FW_IPU_MTX_SVC_VA", "IPU_MTX_SVC_VA"),
+        ("FW_IPU_POOL_LO", "IPU_POOL_LO"),
+        ("FW_IPU_POOL_HI", "IPU_POOL_HI"),
+    ):
+        assert int(defs[c_name].rstrip("ULL"), 16) == getattr(sym.FW_DATA, py_name)
+    assert int(defs["FW_IPU_POOL_BYTES"].rstrip("u"), 16) == sym.FW_DATA.IPU_POOL_BYTES
+    assert int(defs["FW_IPU_MIN_LOAD_COUNT"].rstrip("u")) == sym.FW_DATA.IPU_MIN_LOAD_COUNT
     assert int(defs["FW_HOOK_EARLY_BOOT_SITE"].rstrip("ULL"), 16) == sym.FW_HOOKS.EARLY_BOOT_INIT[0]
     assert int(defs["FW_HOOK_EARLY_BOOT_CALLEE"].rstrip("ULL"), 16) == sym.FW_HOOKS.EARLY_BOOT_INIT[1]
     assert int(defs["FW_LOADER_DIAG_VA"].rstrip("ULL"), 16) == sym.FW_DATA.LOADER_DIAG_VA
@@ -194,11 +211,14 @@ def test_build_shutter_sound_preset() -> None:
         raise AssertionError("loader and shutter_sound must conflict")
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
-        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct"]
-        assert manifest["tick_fns"] == ["z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick"]
+        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"]
+        assert manifest["tick_fns"] == [
+            "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick",
+        ]
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
+            "ai_bird", "ai_other",
         ]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)

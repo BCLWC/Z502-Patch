@@ -17,16 +17,19 @@
 | **自定义电子快门声 Pro**（`shutter_sound`） | `设定菜单 -> 照相机声音 (0x2D3 -> 0x2D5)` | 4 档内置音色（`Stock` / `Leica M` / `Classic DSLR` / `Film SLR`）+ 最多 **14 个 SD 卡实名 `.wav` 文件**（优先扫 `CUSTOM_SOUND` 回退根目录，零卡顿 UI 线程按需扫描，超 5 个自动展开 `SD Sounds 6-14`）、**独立 5 档快门音量（`Level 1–5`）**、**切换即时试听**（静音模式自动抑制）、支持 16-bit PCM 单/双声道及 8–96 kHz 自动整数重采样、断电记忆 | **Z50II C1.03 真机已验证** |
 | **C15 / C30 14-bit RAW 预拍摄 + 预拍时长扩展 (`V1.2`)**（`raw_precapture`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 两项原生开关：**`Pre-Release RAW`**（`ON (C15/C30 NEF)` 输出 15/30 fps 14-bit TicoRAW HE `.NEF`，含完整机内放大预览与 ACR 原生直开；`OFF` 即时恢复原厂 JPEG）+ **`Pre-Release Burst`**（`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`，C60/C120 原厂透传），持久化至 `0x0F0B` & `0x0F20` | **A2 V1.1 核心已真机验证；V1.2 扩展时长与合体包已通过 Unicorn 仿真（待实机压测复核）** |
 | **平滑电量百分比 / 电压 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模原电池位替换为 EMA + 迟滞平滑 **`Percent (%)`**（`85%`、`100%`）或实时 **`Voltage (V)`**（`7.8V`），保留深浅背景/暖光配色与 `<6.5V` 红字低电告警；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **上游 v18 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
+| **EXPEED 7 AI 对焦模型热切换**（`ai_models`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `AF/MF 侦测对象选项` 下方） | 两项双语菜单：**`鸟类检测模型`**（`原厂` / `优化 V4` / `优化 V3` / `优化 V2` / `优化 V3 CAL`）+ **`其他检测模型`**（`原厂` / `全部优化` / `仅动物` / `仅飞机` / `人物 + 车辆`）。从用户自行放置的 SD 卡 `A:\AI_MODELS\`（或根目录 `A:\`）读取 `Z8M1`/原始 `PCNNP` 权重，经 CRC32 白名单 + 命令头校验 + `MTX_IPUSVC` 互斥锁在线热替换，随时一键切回原厂只读 ROM，持久化至 `0x0F20`（零绑定第三方权重） | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
 
 ---
 
-## 预编译发布包（最新版：`v1.2.0-c103`）
+## 预编译发布包（最新版：`v1.3.0-c103`）
 
-`releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
+`releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)（最新版 — 原生菜单自动汉化版）**：
-  - `Z50II-C103-combo.zplugin`（`76,340 B`）：全功能合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示**）+ 自动中英双语原生菜单 + 256 KiB 代码洞 + `0x0F0B`/`0x0F20` 双槽持久化。
+- **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)（最新版 — 新增 EXPEED 7 AI 对焦模型菜单热切换）**：
+  - `Z50II-C103-combo.zplugin`（`88,236 B`）：全功能四合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型热切换**）+ 自动中英双语原生菜单（共 8 项）。
+  - `Z50II-C103-ai_models.zplugin`（`22,244 B`）：独立 EXPEED 7 AI 对焦模型热切换版（仅含照片菜单 `鸟类检测模型` + `其他检测模型` + `0x2EB` 版本标识）。
   - `Z50II-C103-shutter_sound.zplugin`（`49,801 B`）：独立自定义快门声 Pro 汉化版。
+- **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)**：原生菜单自动汉化版（`Z50II-C103-combo.zplugin` `76,340 B` + `Z50II-C103-shutter_sound.zplugin` `49,801 B`）。
 - **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**：256 KiB 代码洞扩容 + `Word2 (0x0F20)` 持久化 + V1.2 `Pre-Release Burst` 预拍时长三档开关（英文菜单，`Z50II-C103-combo.zplugin` `74,892 B`）。
 - **[`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md)**：首发版本（`Z50II-C103-shutter_sound.zplugin` `48,297 B` 真机已验证 + `Z50II-C103-combo.zplugin` `70,508 B`）。
 
@@ -74,6 +77,18 @@
 - **Pre-Release RAW**：进入 **`照片拍摄菜单 -> Pre-Release RAW`**（紧跟在 `RAW 录制` 下方），默认 **`ON (C15/C30 NEF)`**。将释放模式切至 **`C15`** 或 **`C30`**（并在自定义菜单 `d3` 开启预拍摄释放），拍摄即输出 14-bit HE `.NEF`（支持机内正常放大与 Adobe Camera Raw 直开）；切至 **`OFF (Stock JPEG)`** 立刻恢复原厂 JPEG。
 - **Battery HUD**：拍照与录像的 LCD / EVF 原电池图标位默认显示平滑百分比（` 85%`、`100%`）。进入 **`设定菜单 -> Battery HUD`**（紧跟在 `电池信息` 下方）可在 **`Percent (%)`** 与 **`Voltage (V)`** 之间一键切换。
 - **断电记忆**：以上全部设置均复用原厂正常关机写入流程（设置槽 `0x0F0B` + CRC-8），正常开关机即可持久保存。
+
+### EXPEED 7 AI 对焦模型热切换使用说明（`combo` / `ai_models`）
+
+> 本仓库与 `.zplugin` **不包含任何第三方模型权重文件**。请自行从开源社区（如 `YCX81/expeed7-models` 的 `optimized_models/ipu/`）获取所需 `.BIN` 文件：
+
+1. 在 SD 卡根目录新建文件夹 **`AI_MODELS`**（即 `SD卡/AI_MODELS/`，也可直接放根目录 `SD卡/` 兜底），按需拷入：
+   - 鸟类：`PCNNP744_V4.BIN`（日常均衡）、`PCNNP744_V3.BIN`（密林遮挡）、`PCNNP744_V2.BIN`（天空飞鸟）、`PCNNP744_V3_CAL.BIN`（校准版）
+   - 其他对象：`PCNNP740.BIN`（动物）、`PCNNP754.BIN`（飞机）、`PCNNP700.BIN`（人物）、`PCNNP750.BIN`（车辆）
+2. 进入相机 **`照片拍摄菜单`**（紧跟 `AF/MF 侦测对象选项` 下方）：
+   - **`鸟类检测模型`**：随时在线切换 `原厂` / `优化 V4` / `优化 V3` / `优化 V2` / `优化 V3 CAL`。
+   - **`其他检测模型`**：随时在线切换 `原厂` / `全部优化` / `仅动物` / `仅飞机` / `人物 + 车辆`。
+3. 选定后约 0.1–0.5 秒内在后台互斥锁保护下完成热替换（无需重启相机）；若 SD 卡缺少对应文件或校验失败，菜单会自动安全回退为 `原厂`，不会写入损坏数据。选择 `原厂` 时直接从只读 ROM 瞬间还原，无需插卡。
 
 ### 卸载与恢复原厂
 
