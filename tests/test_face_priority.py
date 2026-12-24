@@ -135,6 +135,7 @@ def _make_uc(elf_bytes: bytes):
         FW_FUNCS.SS_GET_GROUP & ~0xFFF,
         FW_FUNCS.SS_MANUAL_SWITCH & ~0xFFF,
         FW_FUNCS.SOUND_PLAY_API & ~0xFFF,
+        FW_FUNCS.STILL_WRITER_MODE & ~0xFFF,
         STOP & ~0xFFF,
     }
     for pg in sorted(stub_pages):
@@ -202,6 +203,8 @@ def _make_uc(elf_bytes: bytes):
             u.reg_write(UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.SOUND_PLAY_API:
             env["beeps"] += 1
+        elif addr == FW_FUNCS.STILL_WRITER_MODE:
+            u.reg_write(UC_ARM64_REG_X0, 2)  # stock writer mode passthrough
         elif addr == FW_FUNCS.FILE_OPEN:
             path = _read_cstr(u, u.reg_read(UC_ARM64_REG_X0))
             if path in env["files"]:
@@ -256,6 +259,7 @@ def _make_uc(elf_bytes: bytes):
         FW_FUNCS.HEAP_ALLOC, FW_FUNCS.DCACHE_CLEAN, FW_FUNCS.PA_TO_VA,
         FW_FUNCS.CV_FRAME_INVAL, FW_FUNCS.CV_GET_SUBJECT_DB,
         FW_FUNCS.SS_GET_GROUP, FW_FUNCS.SS_MANUAL_SWITCH, FW_FUNCS.SOUND_PLAY_API,
+        FW_FUNCS.STILL_WRITER_MODE,
         FW_FUNCS.FILE_OPEN, FW_FUNCS.FILE_READ, FW_FUNCS.FILE_CREAT,
         FW_FUNCS.FILE_WRITE, FW_FUNCS.FILE_CLOSE,
     ):
@@ -328,7 +332,7 @@ def main() -> int:
         assert m_combo["runtime"]["payload_bytes"] <= 261888
         assert m_combo["verification"]["ok"] is True
         zplugin.replay(Path(m_combo["_paths"]["zplugin"]).read_bytes(), stock)
-        assert len(m_combo["hooks"]) == 28
+        assert len(m_combo["hooks"]) == 29
         assert [m["id"] for m in m_combo["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
@@ -425,12 +429,17 @@ def main() -> int:
             (2, 0, 480, 212, 130, 150),  # gid=2 = Person B
         ]
         _write_db(uc, scene_ab)
-        # Focus currently on Person A (gid=1) -> Enroll VIP 1!
+        # Focus currently on Person A (gid=1) -> Arm Enroll VIP 1!
         uc.mem_write(FW_DATA.SS_STATE_VA + 0x1C08, struct.pack("<i", 1))
         call(syms["z502_face_enroll_menu_pick"], 1)  # Enroll VIP 1
         assert call(syms["z502_face_enroll_menu_get"]) == 1
         call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
-        call(syms["z502_face_prio_tick"])  # loads model, extracts A1A emb, writes VIP_GAL.BIN, beeps!
+        call(syms["z502_face_prio_tick"])  # MUST NOT enroll before user presses shutter!
+        assert call(syms["z502_face_enroll_menu_get"]) == 1 and env["beeps"] == 0
+
+        # User presses shutter to take a photo!
+        assert call(syms["z502_face_shutter_enroll_wrap"]) == 2
+        call(syms["z502_face_prio_tick"])  # extracts A1A emb from pre-shutter frame, saves VIP_GAL.BIN, beeps!
 
         assert call(syms["z502_face_enroll_menu_get"]) == 0  # auto-returned to Idle!
         assert env["beeps"] == 1
@@ -454,10 +463,11 @@ def main() -> int:
             call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)  # stock primary = Person B (gid=2)
         assert _read_ss_override(uc) == (2, 1, 2), f"VIP 1 (gid=1) must override Person B! got {_read_ss_override(uc)}"
 
-        # Enroll Person B into VIP 2 -> VIP 1 (gid=1) MUST STILL beat VIP 2 (gid=2) by priority slot!
+        # Enroll Person B into VIP 2 by pressing shutter -> VIP 1 (gid=1) MUST STILL beat VIP 2 (gid=2)!
         uc.mem_write(FW_DATA.SS_STATE_VA + 0x1C08, struct.pack("<i", 2))
         call(syms["z502_face_enroll_menu_pick"], 2)
         call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        assert call(syms["z502_face_shutter_enroll_wrap"]) == 2
         call(syms["z502_face_prio_tick"])
         assert struct.unpack_from("<I", env["files"]["A:\\FACE_VIP\\VIP_GAL.BIN"], 12)[0] == 2
         for _ in range(3):

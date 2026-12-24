@@ -25,13 +25,14 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.9.1-c103`)
+## Prebuilt Releases (Latest: `v1.9.2-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md) (Latest — On-Camera Hotfix: 4-Frame Debounce + 18-Frame Cooldown Anti-Jitter + 30-Frame Manual Arrow-Key Grace)**:
-  - `Z50II-C103-combo.zplugin` (`145,690 B`): Full 8-in-1 with rock-solid multi-face priority & VIP face registration, 13 bilingual native menus.
-  - `Z50II-C103-face_priority.zplugin` (`38,007 B`): Standalone multi-face priority + VIP face registration (Hotfix).
+- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md) (Latest — Z8-Style Shoot-to-Enroll VIP Face Registration + Quality Gate)**:
+  - `Z50II-C103-combo.zplugin` (`146,012 B`): Full 8-in-1 with shoot-to-enroll VIP face registration & anti-jitter AF, 13 bilingual native menus (29 hooks).
+  - `Z50II-C103-face_priority.zplugin` (`38,322 B`): Standalone multi-face priority + shoot-to-enroll VIP face registration.
+- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)**: Anti-jitter 4-frame debounce + 18-frame cooldown + 30-frame manual arrow-key grace (`Z50II-C103-combo.zplugin` `145,690 B`).
 - **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**: Initial On-Camera VIP Face Registration & Recognition AF (`Z50II-C103-combo.zplugin` `145,370 B`).
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**: Hardware-verified `SubjectSelectService` multi-face priority hotfix (`Z50II-C103-combo.zplugin` `128,290 B`).
 - **[`releases/v1.8.0-c103/`](releases/v1.8.0-c103/RELEASE-README.md)**: Initial Hook A1 + hardware-verified 176×118 YUV444 `FACE_PROBE.BIN` probe (`Z50II-C103-combo.zplugin` `127,853 B`).
@@ -96,7 +97,7 @@ Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package co
 > No model weights are bundled. Download `FACEMDL_A1A.BIN` (required) and `LAND5MDL.BIN` (recommended) yourself from [`YCX81/expeed7-models`](https://github.com/YCX81/expeed7-models) `optimized_models/arm64/`.
 
 1. Copy them to `SD:/FACE_VIP/` (`SD:/AI_MODELS/` or the SD root also work).
-2. Point the camera at the person, then open `Photo Shooting Menu -> VIP Face Enroll -> Enroll VIP 1` (a beep confirms; repeat up to 3× per slot for different angles).
+2. Open `Photo Shooting Menu -> VIP Face Enroll -> Enroll VIP 1`, exit to Live View, frame the person cleanly, and **press the shutter to take a photo** (a beep confirms; repeat up to 3× per slot for different angles).
 3. Set `Face Priority -> VIP Face`. Whenever a registered VIP is in frame, the AF box locks onto them (VIP 1 > VIP 2 > ...). Left/Right still overrides manually.
 4. Optional desktop enrollment from photos: `python3 tools/z502_vip_enroll.py enroll --gallery VIP_GAL.BIN --model FACEMDL_A1A.BIN --slot 1 --photo face.jpg`.
 

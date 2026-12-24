@@ -297,6 +297,7 @@ class FW_FUNCS:
     CV_COMMIT_SELECTION = 0x40FC666C       # void (void *commit_ctx): validates & commits SelectionList -> SubjectDb
     SS_GET_GROUP = 0x410C7CC0              # void *(void *db, int32_t gid): SubjectSelectService group lookup
     SS_MANUAL_SWITCH = 0x410CFED4          # int32_t (void *db, u32 dir, int32_t *out_gid, void *a3, void *a4)
+    STILL_WRITER_MODE = 0x40881834         # uint32_t (void): called inside A2_STOCK_FILL on every still photo
     DIR_OPEN = 0x402E5F4C             # uint32_t (path, int32_t *fd) -> 0 on OK
     DIR_NEXT = 0x402E5FFC             # uint32_t (fd, entry_0x220) -> 0 on entry, 0x80000030 on end
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
@@ -426,10 +427,11 @@ class FW_HOOKS:
     GYRO_MOVIE_STOP_SITE = (0x40CF1060, 0x40CF14EC)
     # Wave5 H.265/H.264 VPU_EncOpen -> CheckEncOpenParam(EncOpenParam *pop) unique call site
     VIDEO_BITRATE_SITE = (0x40C44D8C, 0x40C414B8)
-    # Multi-Face Priority AF (SubjectSelectService 0x410C0B94 / 0x410C0AA8) & Live CV Frame Snapshot
+    # Multi-Face Priority AF (SubjectSelectService 0x410C0B94 / 0x410C0AA8), CV Frame & Shutter Enroll
     FACE_CV_FRAME_SITE = (0x40FB8E20, 0x40FB8CE0)
     FACE_SS_SELECT_SITE = (0x410C0B94, 0x410C7CC0)
     FACE_SS_MANUAL_SITE = (0x410C0AA8, 0x410CFED4)
+    FACE_SHUTTER_ENROLL_SITE = (0x40E7CAC4, 0x40881834)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

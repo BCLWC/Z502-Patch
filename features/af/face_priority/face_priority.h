@@ -63,9 +63,11 @@ typedef struct {
 /* Lazily allocated heap workspace (~280 KiB) — ONLY allocated when VIP mode or Enroll is used! */
 typedef struct {
     volatile uint32_t snap_state;
-    volatile uint32_t enroll_cmd;     /* 0=idle, 1..4=enroll VIP1..4, 5=clear all */
+    volatile uint32_t enroll_cmd;           /* 0=idle, 1..4=enroll VIP1..4, 5=clear all */
+    volatile uint32_t enroll_shutter_fired; /* set to 1 by 0x40E7CAC4 when user takes a photo */
+    uint32_t          cv_div;               /* throttle live enroll preview caching */
     uint32_t          tick_div;
-    uint32_t          face_rr;        /* round-robin cursor across snap_faces */
+    uint32_t          face_rr;              /* round-robin cursor across snap_faces */
     uint8_t           land5_loaded;
     uint8_t           a1a_loaded;
     uint8_t           gal_loaded;
@@ -124,5 +126,6 @@ void     z502_face_prio_tick(void);
 void    *z502_face_ss_select_wrap(void *db, int32_t cur_pri_gid);
 int32_t  z502_face_ss_manual_wrap(void *db, uint32_t dir, int32_t *out_gid, void *a3, void *a4);
 void     z502_face_cv_frame_wrap(void *cv_in);
+uint32_t z502_face_shutter_enroll_wrap(void);
 
 #endif /* Z502_FACE_PRIORITY_H */

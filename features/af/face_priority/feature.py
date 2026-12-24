@@ -28,6 +28,7 @@ class FacePriorityFeature(Feature):
         cv_site, cv_callee = FW_HOOKS.FACE_CV_FRAME_SITE
         ss_site, ss_callee = FW_HOOKS.FACE_SS_SELECT_SITE
         man_site, man_callee = FW_HOOKS.FACE_SS_MANUAL_SITE
+        sh_site, sh_callee = FW_HOOKS.FACE_SHUTTER_ENROLL_SITE
         return [
             HookSpec(
                 target_va=cv_site,
@@ -49,6 +50,13 @@ class FacePriorityFeature(Feature):
                 fn="z502_face_ss_manual_wrap",
                 kind="direct_bl",
                 purpose="SubjectSelectService manual L/R arrow switch tracker (0x410C0AA8 -> 0x410CFED4)",
+            ),
+            HookSpec(
+                target_va=sh_site,
+                orig_callee=sh_callee,
+                fn="z502_face_shutter_enroll_wrap",
+                kind="direct_bl",
+                purpose="Still-photo shutter trigger (0x40E7CAC4 -> 0x40881834) for shoot-to-enroll VIP",
             ),
         ]
 

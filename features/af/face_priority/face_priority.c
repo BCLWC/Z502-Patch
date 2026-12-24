@@ -34,6 +34,7 @@ typedef void    *(*fp_get_subject_db_fn)(void);
 typedef void    *(*fp_ss_get_group_fn)(void *db, int32_t gid);
 typedef int32_t  (*fp_ss_manual_switch_fn)(void *db, uint32_t dir, int32_t *out_gid, void *a3, void *a4);
 typedef void     (*fp_sound_play_fn)(uint32_t sound_id, void *cb);
+typedef uint32_t (*fp_still_writer_mode_fn)(void);
 
 #define FP_HEAP_ALLOC      ((fp_heap_alloc_fn)(uintptr_t)FW_FN_HEAP_ALLOC)
 #define FP_DCACHE_CLEAN    ((fp_dcache_clean_fn)(uintptr_t)FW_FN_DCACHE_CLEAN)
@@ -48,6 +49,7 @@ typedef void     (*fp_sound_play_fn)(uint32_t sound_id, void *cb);
 #define FP_SS_GET_GROUP    ((fp_ss_get_group_fn)(uintptr_t)FW_FN_SS_GET_GROUP)
 #define FP_SS_MANUAL_SW    ((fp_ss_manual_switch_fn)(uintptr_t)FW_FN_SS_MANUAL_SWITCH)
 #define FP_SOUND_PLAY      ((fp_sound_play_fn)(uintptr_t)FW_FN_SOUND_PLAY_API)
+#define FP_STILL_MODE      ((fp_still_writer_mode_fn)(uintptr_t)FW_FN_STILL_WRITER_MODE)
 
 /* SD card search paths (priority order: A:\FACE_VIP\, A:\AI_MODELS\, A:\) */
 static const char k_a1a_p0[] = "A:\\FACE_VIP\\FACEMDL_A1A_V2.BIN";
@@ -140,6 +142,8 @@ static z502_fp_ctx_t *fp_get_or_alloc_ctx(void) {
     z502_fp_ctx_t *ctx = (z502_fp_ctx_t *)aligned;
     ctx->snap_state = Z502_FP_SNAP_IDLE;
     ctx->enroll_cmd = Z502_FP_ENROLL_IDLE;
+    ctx->enroll_shutter_fired = 0u;
+    ctx->cv_div = 0u;
     ctx->tick_div = 0u;
     ctx->face_rr = 0u;
     ctx->land5_loaded = 0u;
@@ -353,6 +357,7 @@ void z502_face_enroll_menu_pick(uint32_t idx) {
         z502_fp_ctx_t *ctx = fp_get_ctx();
         if (ctx) {
             ctx->enroll_cmd = Z502_FP_ENROLL_IDLE;
+            ctx->enroll_shutter_fired = 0u;
             ctx->snap_state = Z502_FP_SNAP_IDLE;
         }
         return;
@@ -364,6 +369,8 @@ void z502_face_enroll_menu_pick(uint32_t idx) {
     if (!ctx->a1a_loaded) {
         ctx->models_checked = 0u; /* re-probe SD on explicit user enroll pick */
     }
+    ctx->enroll_shutter_fired = 0u;
+    ctx->snap_n_faces = 0u;
     ctx->enroll_cmd = idx;
     if (idx >= Z502_FP_ENROLL_VIP1 && idx <= Z502_FP_ENROLL_VIP4) {
         dmb_ish();
@@ -552,7 +559,22 @@ void z502_face_cv_frame_wrap(void *cv_in) {
         return;
     }
     z502_fp_ctx_t *ctx = fp_get_ctx();
-    if (!ctx || ctx->snap_state != Z502_FP_SNAP_WANT) {
+    if (!ctx) {
+        return;
+    }
+    /* In photo-enroll mode (enroll_cmd 1..4), continuously refresh the latest pre-shutter
+     * live frame (~5-10 Hz) until user presses the shutter; once shutter fires, freeze buffer! */
+    int enroll_armed = (ctx->enroll_cmd >= Z502_FP_ENROLL_VIP1 &&
+                        ctx->enroll_cmd <= Z502_FP_ENROLL_VIP4);
+    if (enroll_armed) {
+        if (ctx->enroll_shutter_fired != 0u) {
+            return; /* Frozen for background thread to extract & save! */
+        }
+        ctx->cv_div++;
+        if (ctx->snap_state == Z502_FP_SNAP_READY && (ctx->cv_div & 3u) != 0u) {
+            return; /* Refresh cached pre-shutter frame every 4th CV frame (~7-15 Hz) */
+        }
+    } else if (ctx->snap_state != Z502_FP_SNAP_WANT) {
         return;
     }
 
@@ -637,6 +659,26 @@ void z502_face_cv_frame_wrap(void *cv_in) {
     ctx->snap_state = Z502_FP_SNAP_READY;
 }
 
+/* ---- Direct-BL Hook 4: Still Photo Shutter Trigger (0x40E7CAC4 -> 0x40881834) ---- */
+
+uint32_t z502_face_shutter_enroll_wrap(void) {
+    uint32_t rc = FP_STILL_MODE();
+    if (!z502_gate_allows_features()) {
+        return rc;
+    }
+    z502_fp_ctx_t *ctx = fp_get_ctx();
+    if (ctx &&
+        ctx->enroll_cmd >= Z502_FP_ENROLL_VIP1 &&
+        ctx->enroll_cmd <= Z502_FP_ENROLL_VIP4 &&
+        ctx->enroll_shutter_fired == 0u &&
+        ctx->snap_state == Z502_FP_SNAP_READY &&
+        ctx->snap_n_faces > 0u) {
+        dmb_ish();
+        ctx->enroll_shutter_fired = 1u;
+    }
+    return rc;
+}
+
 /* ---- 10 Hz CaptureService Worker: Lazy Load, Async VIP Recognition & On-Camera Enroll ---- */
 
 void z502_face_prio_tick(void) {
@@ -690,14 +732,13 @@ void z502_face_prio_tick(void) {
     const uint8_t *u_pl = &ctx->planes[Z502_FP_MAX_PLANE_BYTES];
     const uint8_t *v_pl = &ctx->planes[2u * Z502_FP_MAX_PLANE_BYTES];
 
-    /* 2. Handle On-Camera One-Click VIP Enrollment (1..4) */
+    /* 2. Handle Shutter-Triggered VIP Enrollment (1..4):
+     *    User frames the VIP calmly and presses the shutter to take a photo;
+     *    0x40E7CAC4 sets enroll_shutter_fired = 1 on the exact pre-shutter CV frame! */
     if (ctx->enroll_cmd >= Z502_FP_ENROLL_VIP1 && ctx->enroll_cmd <= Z502_FP_ENROLL_VIP4) {
-        if (ctx->snap_state == Z502_FP_SNAP_IDLE) {
-            ctx->snap_state = Z502_FP_SNAP_WANT;
-            return;
-        }
-        if (ctx->snap_state != Z502_FP_SNAP_READY) {
-            return;
+        if (ctx->enroll_shutter_fired == 0u || ctx->snap_state != Z502_FP_SNAP_READY ||
+            ctx->snap_n_faces == 0u) {
+            return; /* Wait patiently until user presses shutter to take a photo! */
         }
         /* Pick currently focused primary face if present in snapshot, else largest face */
         int best_i = 0;
@@ -714,6 +755,13 @@ void z502_face_prio_tick(void) {
             }
         }
         const z502_fp_snap_face_t *sf = &ctx->snap_faces[best_i];
+        /* Quality gate: require face >= 14x14 px in 176x118 frame so tiny background faces don't enroll */
+        if (sf->px_w < 14 || sf->px_h < 14) {
+            ctx->enroll_shutter_fired = 0u;
+            dmb_ish();
+            ctx->snap_state = Z502_FP_SNAP_WANT;
+            return;
+        }
         int8_t emb[Z502_VIP_EMB_DIM];
         if (z502_reid_extract_yuv444(
                 y_pl, u_pl, v_pl,
@@ -733,6 +781,7 @@ void z502_face_prio_tick(void) {
             }
         }
         ctx->enroll_cmd = Z502_FP_ENROLL_IDLE;
+        ctx->enroll_shutter_fired = 0u;
         dmb_ish();
         ctx->snap_state = Z502_FP_SNAP_IDLE;
         return;

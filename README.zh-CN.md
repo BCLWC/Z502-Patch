@@ -25,13 +25,14 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.9.1-c103`）
+## 预编译发布包（最新版：`v1.9.2-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)（最新版 — 真机热修：4 帧防抖 + 18 帧冷却防发飘 + 方向键切人 30 帧宽限期防抢框）**：
-  - `Z50II-C103-combo.zplugin`（`145,690 B`）：全功能八合一合体包（含防发飘多人脸优先 & VIP 人脸注册识别），13 项中英双语原生菜单。
-  - `Z50II-C103-face_priority.zplugin`（`38,007 B`）：独立多人脸优先 + VIP 人脸注册热修版。
+- **[`releases/v1.9.2-c103/`](releases/v1.9.2-c103/RELEASE-README.md)（最新版 — 仿 Z8 按快门拍照即录入 VIP 人脸 + 尺寸质量门控）**：
+  - `Z50II-C103-combo.zplugin`（`146,012 B`）：全功能八合一合体包（含拍照即录入 VIP 人脸 & 防发飘多人脸优先），13 项中英双语原生菜单（29 处 Hook）。
+  - `Z50II-C103-face_priority.zplugin`（`38,322 B`）：独立多人脸优先 + 拍照即录入 VIP 版。
+- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)**：防发飘 4 帧防抖 + 18 帧冷却 + 方向键切人 30 帧宽限期热修（`Z50II-C103-combo.zplugin` `145,690 B`）。
 - **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**：首发机内 VIP 人脸注册与识别对焦（`Z50II-C103-combo.zplugin` `145,370 B`）。
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**：真机已验证 `SubjectSelectService` 多人脸优先热修版（`Z50II-C103-combo.zplugin` `128,290 B`）。
 - **[`releases/v1.8.0-c103/`](releases/v1.8.0-c103/RELEASE-README.md)**：首发实时 CV 帧探针（已真机验证 176×118 YUV444，`Z50II-C103-combo.zplugin` `127,853 B`）。
@@ -108,7 +109,7 @@
 > 本仓库不包含任何模型权重。请自行从 [`YCX81/expeed7-models`](https://github.com/YCX81/expeed7-models) 的 `optimized_models/arm64/` 下载 `FACEMDL_A1A.BIN`（必需）和 `LAND5MDL.BIN`（推荐）。
 
 1. 拷到 `SD卡/FACE_VIP/`（`SD卡/AI_MODELS/` 或根目录也可）。
-2. 相机对准要注册的人，进入 `照片拍摄菜单 -> 注册人脸 -> 录入 1号`（听到提示音即成功；同一编号可重复录入最多 3 次，不同角度/光线更准）。
+2. 进入 `照片拍摄菜单 -> 注册人脸 -> 录入 1号`，退回取景画面对准主角、**按下快门拍一张照**（听到提示音即成功；同一编号可重复拍最多 3 张不同角度/光线）。
 3. 把 `人脸优先` 设为 `注册人脸优先`：画面里出现已注册的人时，对焦框自动锁定他（1号 > 2号 > …），方向键手动切人依然优先。
 4. 也可以在电脑上用照片录入：`python3 tools/z502_vip_enroll.py enroll --gallery VIP_GAL.BIN --model FACEMDL_A1A.BIN --slot 1 --photo face.jpg`。
 
