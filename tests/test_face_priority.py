@@ -356,25 +356,47 @@ def main() -> int:
             assert (w3 & 0xFF) == 0x5A
         print("PASS 1: Word3 (0x0F2C) 5-mode persistence (incl. VIP=4) & zero bit collision verified")
 
-        # PASS 2: Geometric Left/Right/Largest + manual L/R yield + zero heap allocs!
+        # PASS 2: 4-frame debounce + 18-frame cooldown + Frame N+1 manual arrow-key grace window + 0 heap allocs!
         scene3 = [
             (1, 0, 120, 200, 80, 80),
             (2, 0, 320, 210, 140, 140),
             (3, 0, 520, 220, 180, 180),
         ]
         _write_db(uc, scene3)
-        call(syms["z502_face_prio_menu_pick"], 1)  # LEFT
+        call(syms["z502_face_prio_menu_pick"], 1)  # LEFT (wants gid=1)
+        # Frames 1..3 must NOT switch yet (4-frame stability debounce)
+        for _ in range(3):
+            _clear_ss_override(uc)
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+            assert _read_ss_override(uc) == (0, 0, 0)
+        # Frame 4 switches cleanly!
         _clear_ss_override(uc)
         call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (2, 1, 2)
-        env["manual_target"] = 2
-        call(syms["z502_face_ss_manual_wrap"], SUBJECT_DB_VA, 2, OUT_GID_VA, 0, 0)
+        # Frame 5 (cooldown active) must NOT re-hammer!
         _clear_ss_override(uc)
         call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (0, 0, 0)
+        # Drain cooldown (17 more frames)
+        for _ in range(17):
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 1)
+
+        # Manual arrow-key regression test: user switches from gid=1 to gid=2;
+        # on Frame N+1..N+5 cur_pri_gid is STILL 1 (catching up!) -> MUST YIELD & NOT cancel!
+        env["manual_target"] = 2
+        call(syms["z502_face_ss_manual_wrap"], SUBJECT_DB_VA, 2, OUT_GID_VA, 0, 0)
+        for _ in range(5):
+            _clear_ss_override(uc)
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 1)  # stale cur_pri=1
+            assert _read_ss_override(uc) == (0, 0, 0), "Frame N+1 stale cur_pri cancelled manual arrow switch!"
+        # Once cur_pri catches up to 2, continues yielding!
+        for _ in range(5):
+            _clear_ss_override(uc)
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+            assert _read_ss_override(uc) == (0, 0, 0)
         call(syms["z502_face_prio_tick"])  # non-VIP mode must do 0 heap allocs & 0 SD I/O!
         assert env["allocs"] == 0
-        print("PASS 2: Geometric AF + manual L/R yield + 0 heap allocs in non-VIP mode verified")
+        print("PASS 2: 4-frame debounce + 18-frame cooldown + manual L/R Frame N+1 grace + 0 heap allocs verified")
 
         # PASS 3: Full On-Camera VIP Enrollment + Multi-Face VIP Recognition in Unicorn AArch64!
         # Use real LAND5MDL.BIN + FACEMDL_A1A.BIN if present in scratch/env, else deterministic synthetic Z8FA
@@ -426,8 +448,10 @@ def main() -> int:
             call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
         call(syms["z502_face_prio_tick"])
 
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)  # stock primary = Person B (gid=2)
+        # 4 consecutive frames debounce -> VIP 1 (gid=1) overrides Person B!
+        for _ in range(4):
+            _clear_ss_override(uc)
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)  # stock primary = Person B (gid=2)
         assert _read_ss_override(uc) == (2, 1, 2), f"VIP 1 (gid=1) must override Person B! got {_read_ss_override(uc)}"
 
         # Enroll Person B into VIP 2 -> VIP 1 (gid=1) MUST STILL beat VIP 2 (gid=2) by priority slot!
@@ -440,8 +464,10 @@ def main() -> int:
             call(syms["z502_face_prio_tick"])
             call(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
         call(syms["z502_face_prio_tick"])
-        _clear_ss_override(uc)
-        call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+        # Drain cooldown + 4-frame debounce
+        for _ in range(22):
+            _clear_ss_override(uc)
+            call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (2, 1, 2), "VIP 1 must take priority over VIP 2!"
 
         # Clear All VIP (enroll=5) -> saves empty gallery (count=0) & releases VIP lock!

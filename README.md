@@ -25,13 +25,14 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.9.0-c103`)
+## Prebuilt Releases (Latest: `v1.9.1-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md) (Latest — On-Camera VIP Face Registration & Recognition AF)**:
-  - `Z50II-C103-combo.zplugin` (`145,370 B`): Full 8-in-1 with VIP face registration, 13 bilingual native menus.
-  - `Z50II-C103-face_priority.zplugin` (`37,679 B`): Standalone multi-face priority + VIP face registration.
+- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md) (Latest — On-Camera Hotfix: 4-Frame Debounce + 18-Frame Cooldown Anti-Jitter + 30-Frame Manual Arrow-Key Grace)**:
+  - `Z50II-C103-combo.zplugin` (`145,690 B`): Full 8-in-1 with rock-solid multi-face priority & VIP face registration, 13 bilingual native menus.
+  - `Z50II-C103-face_priority.zplugin` (`38,007 B`): Standalone multi-face priority + VIP face registration (Hotfix).
+- **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**: Initial On-Camera VIP Face Registration & Recognition AF (`Z50II-C103-combo.zplugin` `145,370 B`).
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**: Hardware-verified `SubjectSelectService` multi-face priority hotfix (`Z50II-C103-combo.zplugin` `128,290 B`).
 - **[`releases/v1.8.0-c103/`](releases/v1.8.0-c103/RELEASE-README.md)**: Initial Hook A1 + hardware-verified 176×118 YUV444 `FACE_PROBE.BIN` probe (`Z50II-C103-combo.zplugin` `127,853 B`).
 - **[`releases/v1.7.0-c103/`](releases/v1.7.0-c103/RELEASE-README.md)**: Custom H.265 / H.264 Video Bitrate Control (`0.5x–2.0x`, `Z50II-C103-combo.zplugin` `118,038 B`).

@@ -99,10 +99,17 @@ typedef struct {
     int32_t        manual_gid;      /* >= 0 when user manually switched with L/R arrow; -1 = auto */
     volatile int32_t vip_target_gid;/* highest-priority matched VIP group_id, or -1 */
     volatile int32_t vip_target_slot;
+    uint8_t        manual_grace;    /* grace frames after arrow press before cur_pri catches up */
+    uint8_t        manual_miss;     /* consecutive frames cur_pri != manual_gid before release */
+    uint8_t        switch_cooldown; /* post-switch cooldown frames (prevents 60fps hammering) */
+    uint8_t        cand_streak;     /* consecutive frames cand_gid won (debounce >= 4) */
+    int8_t         cand_gid;        /* candidate winning gid being debounced */
+    uint8_t        _pad[3];
     uint32_t       promotions;
-    uint32_t       enrolls;
     z502_fp_ctx_t *ctx;             /* lazily allocated ONLY when VIP mode or Enroll is active */
 } z502_fp_anchor_t;
+
+_Static_assert(sizeof(z502_fp_anchor_t) <= 40u, "anchor must fit in 8B-aligned 51B slot 0x129");
 
 /* Menu callbacks (Photo Shooting Menu 0x01A -> 0x0BC) */
 uint32_t z502_face_prio_menu_get(void);

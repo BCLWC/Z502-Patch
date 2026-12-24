@@ -95,8 +95,12 @@ static volatile z502_fp_anchor_t *fp_anchor_init(void) {
         anc->manual_gid = -1;
         anc->vip_target_gid = -1;
         anc->vip_target_slot = -1;
+        anc->manual_grace = 0u;
+        anc->manual_miss = 0u;
+        anc->switch_cooldown = 0u;
+        anc->cand_streak = 0u;
+        anc->cand_gid = -1;
         anc->promotions = 0u;
-        anc->enrolls = 0u;
         anc->ctx = NULL;
         dmb_ish();
         anc->magic = Z502_FP_ANCHOR_MAGIC;
@@ -318,6 +322,11 @@ void z502_face_prio_menu_pick(uint32_t idx) {
     volatile z502_fp_anchor_t *anc = fp_anchor_init();
     if (anc) {
         anc->manual_gid = -1;
+        anc->manual_grace = 0u;
+        anc->manual_miss = 0u;
+        anc->switch_cooldown = 0u;
+        anc->cand_streak = 0u;
+        anc->cand_gid = -1;
         if (m != Z502_FP_MODE_VIP) {
             anc->vip_target_gid = -1;
             anc->vip_target_slot = -1;
@@ -364,6 +373,30 @@ void z502_face_enroll_menu_pick(uint32_t idx) {
 
 /* ---- Direct-BL Hook 1: SubjectSelectService Auto Primary Select (0x410C0B94 -> 0x410C7CC0) ---- */
 
+static void fp_try_debounced_switch(volatile z502_fp_anchor_t *anc, int32_t win_gid) {
+    if (!anc || win_gid < 0 || win_gid >= (int32_t)Z502_CV_MAX_GROUPS) {
+        return;
+    }
+    if ((int32_t)anc->cand_gid == win_gid) {
+        if (anc->cand_streak < 255u) {
+            anc->cand_streak++;
+        }
+    } else {
+        anc->cand_gid = (int8_t)win_gid;
+        anc->cand_streak = 1u;
+    }
+    if (anc->cand_streak < 4u) {
+        return; /* Wait for 4 consecutive stable frames before switching */
+    }
+    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_GID) = (uint32_t)win_gid;
+    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_ACTION) = 2u;
+    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_RANK) = 2u;
+    anc->switch_cooldown = 18u; /* ~0.3-0.5s cooldown: prevents 60fps hammering & floating */
+    anc->cand_streak = 0u;
+    anc->cand_gid = -1;
+    anc->promotions++;
+}
+
 void *z502_face_ss_select_wrap(void *db, int32_t cur_pri_gid) {
     void *grp = FP_SS_GET_GROUP(db, cur_pri_gid);
     if (!grp || !db || cur_pri_gid < 0 || !z502_gate_allows_features()) {
@@ -378,34 +411,59 @@ void *z502_face_ss_select_wrap(void *db, int32_t cur_pri_gid) {
     }
 
     volatile z502_fp_anchor_t *anc = fp_anchor_init();
-    if (anc && anc->manual_gid >= 0) {
+    if (!anc) {
+        return grp;
+    }
+
+    /* 1. Manual L/R arrow override with 30-frame catch-up grace + 15-frame miss tolerance!
+     *    Fixes the Frame N+1 race where cur_pri_gid hasn't updated to manual_gid yet. */
+    if (anc->manual_gid >= 0) {
         if (anc->manual_gid == cur_pri_gid) {
-            return grp; /* User manually switched to this person: respect override! */
+            anc->manual_grace = 0u;
+            anc->manual_miss = 0u;
+            anc->cand_streak = 0u;
+            return grp;
+        }
+        if (anc->manual_grace > 0u) {
+            anc->manual_grace--;
+            anc->cand_streak = 0u;
+            return grp; /* Wait for Nikon to finish committing manual arrow switch */
+        }
+        if (anc->manual_miss < 15u) {
+            anc->manual_miss++;
+            anc->cand_streak = 0u;
+            return grp; /* Brief occlusion tolerance before releasing manual lock */
         }
         anc->manual_gid = -1;
+        anc->manual_miss = 0u;
+    }
+
+    /* 2. Post-switch cooldown: let CvAlgorithmService settle after any auto switch */
+    if (anc->switch_cooldown > 0u) {
+        anc->switch_cooldown--;
+        anc->cand_streak = 0u;
+        return grp;
     }
 
     const uint8_t *db_bytes = (const uint8_t *)db;
 
-    /* Mode 4: Registered VIP Face Priority (< 5 us lookup from async worker result!) */
+    /* 3. Mode 4: Registered VIP Face Priority (< 5 us lookup from async worker result) */
     if (mode == Z502_FP_MODE_VIP) {
-        if (!anc) return grp;
         int32_t vip_gid = anc->vip_target_gid;
         if (vip_gid < 0 || (uint32_t)vip_gid >= Z502_CV_MAX_GROUPS || vip_gid == cur_pri_gid) {
+            anc->cand_streak = 0u;
             return grp;
         }
         int16_t cx, cy, w, h;
         if (!get_human_group_box(db_bytes, (uint32_t)vip_gid, &cx, &cy, &w, &h)) {
-            return grp; /* VIP group no longer active */
+            anc->cand_streak = 0u;
+            return grp;
         }
-        *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_GID) = (uint32_t)vip_gid;
-        *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_ACTION) = 2u;
-        *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_RANK) = 2u;
-        anc->promotions++;
+        fp_try_debounced_switch(anc, vip_gid);
         return grp;
     }
 
-    /* Modes 1..3: Geometric multi-face priority (Leftmost / Rightmost / Largest) */
+    /* 4. Modes 1..3: Geometric multi-face priority (Leftmost / Rightmost / Largest) */
     int32_t win_gid = -1;
     int32_t best_metric = 0;
     int32_t cur_metric = 0;
@@ -437,22 +495,22 @@ void *z502_face_ss_select_wrap(void *db, int32_t cur_pri_gid) {
     }
 
     if (human_cnt < 2u || win_gid < 0 || win_gid == cur_pri_gid) {
+        anc->cand_streak = 0u;
         return grp;
     }
 
+    /* Proportional anti-jitter hysteresis: 5% frame width for L/R, +20% area for Largest */
     if (cur_is_human) {
-        int32_t margin = (mode == Z502_FP_MODE_LARGEST) ? (cur_metric / 10) : 8;
+        int32_t coord_w = (int32_t)*(const volatile uint16_t *)(uintptr_t)(FW_SS_COORD_BOUNDS_VA + 0u);
+        int32_t lr_margin = (coord_w >= 160) ? (coord_w / 20) : 24;
+        int32_t margin = (mode == Z502_FP_MODE_LARGEST) ? (cur_metric / 5) : lr_margin;
         if (best_metric <= cur_metric + margin) {
+            anc->cand_streak = 0u;
             return grp;
         }
     }
 
-    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_GID) = (uint32_t)win_gid;
-    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_ACTION) = 2u;
-    *(volatile uint32_t *)(uintptr_t)(FW_SS_STATE_VA + Z502_SS_OFF_OVR_RANK) = 2u;
-    if (anc) {
-        anc->promotions++;
-    }
+    fp_try_debounced_switch(anc, win_gid);
     return grp;
 }
 
@@ -466,6 +524,10 @@ int32_t z502_face_ss_manual_wrap(void *db, uint32_t dir, int32_t *out_gid, void 
             volatile z502_fp_anchor_t *anc = fp_anchor_init();
             if (anc) {
                 anc->manual_gid = chosen;
+                anc->manual_grace = 30u; /* ~0.5-1.0s grace so Frame N+1 never cancels arrow key! */
+                anc->manual_miss = 0u;
+                anc->cand_streak = 0u;
+                anc->cand_gid = -1;
             }
         }
     }
@@ -664,7 +726,6 @@ void z502_face_prio_tick(void) {
             (void)z502_vip_gal_enroll(&ctx->gal, slot, emb);
             (void)save_gallery_file(&ctx->gal);
             fp_reset_gid_cache(ctx);
-            anc->enrolls++;
             /* Play gentle confirmation beep unless Silent photography is enabled */
             uint32_t silent = *(const volatile uint32_t *)(uintptr_t)FW_PROP_SILENT_VA;
             if (silent == 0u) {

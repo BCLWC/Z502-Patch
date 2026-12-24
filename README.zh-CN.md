@@ -25,13 +25,14 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.9.0-c103`）
+## 预编译发布包（最新版：`v1.9.1-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)（最新版 — 机内 VIP 人脸注册与识别对焦）**：
-  - `Z50II-C103-combo.zplugin`（`145,370 B`）：全功能八合一合体包（含 VIP 人脸注册识别），13 项中英双语原生菜单。
-  - `Z50II-C103-face_priority.zplugin`（`37,679 B`）：独立多人脸优先 + VIP 人脸注册版。
+- **[`releases/v1.9.1-c103/`](releases/v1.9.1-c103/RELEASE-README.md)（最新版 — 真机热修：4 帧防抖 + 18 帧冷却防发飘 + 方向键切人 30 帧宽限期防抢框）**：
+  - `Z50II-C103-combo.zplugin`（`145,690 B`）：全功能八合一合体包（含防发飘多人脸优先 & VIP 人脸注册识别），13 项中英双语原生菜单。
+  - `Z50II-C103-face_priority.zplugin`（`38,007 B`）：独立多人脸优先 + VIP 人脸注册热修版。
+- **[`releases/v1.9.0-c103/`](releases/v1.9.0-c103/RELEASE-README.md)**：首发机内 VIP 人脸注册与识别对焦（`Z50II-C103-combo.zplugin` `145,370 B`）。
 - **[`releases/v1.8.1-c103/`](releases/v1.8.1-c103/RELEASE-README.md)**：真机已验证 `SubjectSelectService` 多人脸优先热修版（`Z50II-C103-combo.zplugin` `128,290 B`）。
 - **[`releases/v1.8.0-c103/`](releases/v1.8.0-c103/RELEASE-README.md)**：首发实时 CV 帧探针（已真机验证 176×118 YUV444，`Z50II-C103-combo.zplugin` `127,853 B`）。
 - **[`releases/v1.7.0-c103/`](releases/v1.7.0-c103/RELEASE-README.md)**：新增 H.265/H.264 视频自定义码率六档调节 `0.5x–2.0x`（`Z50II-C103-combo.zplugin` `118,038 B`）。
