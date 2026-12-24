@@ -1,0 +1,2 @@
+4e10e3ca7cb4a678747bcc3cda3cd366ab2b02309456b47d466e8fb6e9496ed9  Z50II-C103-combo.zplugin
+b443be3df71db1d673a87ad57ba6bc40fa38b4b301a19685f1eba3812aa77195  Z50II-C103-gyro_gcsv.zplugin

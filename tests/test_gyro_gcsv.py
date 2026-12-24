@@ -49,8 +49,9 @@ def _read_cstr(u: Uc, va: int, max_len: int = 256) -> str:
     return raw.split(b"\x00", 1)[0].decode("ascii", errors="replace")
 
 
-def _make_gyro_pkt(gx: int, gy: int, gz: int, hdr: int = 0x20) -> bytes:
-    return struct.pack(">BhhhB", hdr, gx, gy, gz, 0x00)
+def _make_gyro_pkt(gx: int, gy: int, gz: int, hdr: int = 0x20, big_endian: bool = False) -> bytes:
+    fmt = ">BhhhB" if big_endian else "<BhhhB"
+    return struct.pack(fmt, hdr, gx, gy, gz, 0x00)
 
 
 def run_tests() -> None:
@@ -99,6 +100,7 @@ def run_tests() -> None:
         "heap_next": HEAP_BASE + 0x1000,
         "alloc_count": 0,
         "i2c_locked": False,
+        "intf_cfg0": 0x00,  # Z50II stock default: Little-Endian FIFO_COUNT & sensor data
         "i2c_writes": [],
         "i2c_reads": [],
         "fifo_queue": bytearray(),
@@ -180,9 +182,14 @@ def run_tests() -> None:
             assert rx_len <= 16, f"I2C read chunk too large ({rx_len} B > 16 B)"
             reg = u.mem_read(tx_ptr, 1)[0]
             state["i2c_reads"].append((reg, rx_len))
-            if reg == 0x2E and rx_len == 2:
+            if reg == 0x4C and rx_len == 1:
+                u.mem_write(rx_ptr, struct.pack("<B", state["intf_cfg0"]))
+            elif reg == 0x2E and rx_len == 2:
                 cnt = len(state["fifo_queue"])
-                u.mem_write(rx_ptr, struct.pack(">H", cnt))
+                if state["intf_cfg0"] & 0x40:
+                    cnt //= 8
+                fmt = ">H" if (state["intf_cfg0"] & 0x20) else "<H"
+                u.mem_write(rx_ptr, struct.pack(fmt, cnt))
             elif reg == 0x30:
                 chunk = bytes(state["fifo_queue"][:rx_len])
                 del state["fifo_queue"][:rx_len]
@@ -270,10 +277,12 @@ def run_tests() -> None:
     ], f"Unexpected wakeup sequence: {state['i2c_writes']}"
     state["i2c_writes"].clear()
 
-    # Push 3 valid 8B gyro packets -> IMU poll drains them in 16B + 8B chunks
-    state["fifo_queue"].extend(_make_gyro_pkt(100, -250, 32767))
-    state["fifo_queue"].extend(_make_gyro_pkt(-100, 0, -32768))
-    state["fifo_queue"].extend(_make_gyro_pkt(42, 84, -126))
+    # Push 10 warmup transient packets (must be skipped!) + 3 valid Little-Endian 8B packets
+    for _ in range(10):
+        state["fifo_queue"].extend(_make_gyro_pkt(9999, -9999, 9999, big_endian=False))
+    state["fifo_queue"].extend(_make_gyro_pkt(100, -250, 32767, big_endian=False))
+    state["fifo_queue"].extend(_make_gyro_pkt(-100, 0, -32768, big_endian=False))
+    state["fifo_queue"].extend(_make_gyro_pkt(42, 84, -126, big_endian=False))
     call(syms["z502_gyro_imu_poll_wrap"])
     assert len(state["fifo_queue"]) == 0
 
@@ -284,15 +293,15 @@ def run_tests() -> None:
     assert state["dcache_cleans"] >= 2
 
     # Inject a desync packet (hdr=0xFF) -> must flush FIFO (0x4B=0x02) cleanly without crash
-    state["fifo_queue"].extend(_make_gyro_pkt(1, 2, 3, hdr=0xFF))
-    state["fifo_queue"].extend(_make_gyro_pkt(9, 9, 9, hdr=0x20))
+    state["fifo_queue"].extend(_make_gyro_pkt(1, 2, 3, hdr=0xFF, big_endian=False))
+    state["fifo_queue"].extend(_make_gyro_pkt(9, 9, 9, hdr=0x20, big_endian=False))
     call(syms["z502_gyro_imu_poll_wrap"])
     assert (0x4B, 0x02) in state["i2c_writes"]
     assert len(state["fifo_queue"]) == 0
     state["i2c_writes"].clear()
 
     # Push 1 final packet, trigger movie stop, drain + restore ICM-42605, close file
-    state["fifo_queue"].extend(_make_gyro_pkt(7, -8, 9))
+    state["fifo_queue"].extend(_make_gyro_pkt(7, -8, 9, big_endian=False))
     call(syms["z502_gyro_movie_stop_wrap"], 0)
     call(syms["z502_gyro_imu_poll_wrap"])
     assert state["i2c_writes"] == [
@@ -311,8 +320,9 @@ def run_tests() -> None:
     assert lines[1] == "version,1.3"
     assert lines[2] == "id,Nikon_Z50II_z502patch"
     assert lines[3] == "orientation,XYZ"
-    assert lines[5] == "tscale,0.000001"
-    assert lines[6] == "gscale,0.000266462"
+    assert lines[4] == "tscale,0.000001"
+    assert lines[5] == "gscale,0.000266462"
+    assert lines[6] == "note,ICM-42605 200Hz +/-500dps intf=0x00"
     assert lines[7] == "t,gx,gy,gz"
     data_rows = [ln.split(",") for ln in lines[8:]]
     assert len(data_rows) == 4, f"Expected 4 samples, got {data_rows}"
@@ -320,23 +330,27 @@ def run_tests() -> None:
     assert data_rows[1][1:] == ["-100", "0", "-32768"]
     assert data_rows[2][1:] == ["42", "84", "-126"]
     assert data_rows[3][1:] == ["7", "-8", "9"]
-    print("PASS 3: Full 200 Hz clip lifecycle + desync recovery + Gyroflow 1.3 .gcsv verified")
+    print("PASS 3: Full 200 Hz Little-Endian clip lifecycle + warmup skip + desync recovery verified")
 
-    # PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) reuses heap context (alloc_count stays 1)
+    # PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) in Big-Endian + REC mode (INTF_CONFIG0=0x70)
+    state["intf_cfg0"] = 0x70
     state["i2c_writes"].clear()
     call_file_open("A:\\DCIM\\100NCZ50\\DSC_0043.~P4", cmd=12, flags=0)
     assert state["alloc_count"] == 1
     call(syms["z502_gyro_imu_poll_wrap"])
-    state["fifo_queue"].extend(_make_gyro_pkt(-11, 22, -33))
+    for _ in range(10):
+        state["fifo_queue"].extend(_make_gyro_pkt(1111, 2222, 3333, big_endian=True))
+    state["fifo_queue"].extend(_make_gyro_pkt(-11, 22, -33, big_endian=True))
     call(syms["z502_gyro_imu_poll_wrap"])
     call(syms["z502_gyro_movie_stop_wrap"], 0)
     call(syms["z502_gyro_imu_poll_wrap"])
     call(syms["z502_gyro_gcsv_tick"])
     gcsv2 = "A:\\DCIM\\100NCZ50\\DSC_0043.gcsv"
     assert gcsv2 in state["by_path"]
-    assert "-11,22,-33" in state["by_path"][gcsv2].decode("ascii")
+    txt2 = state["by_path"][gcsv2].decode("ascii")
+    assert "intf=0x70" in txt2 and "-11,22,-33" in txt2 and "1111,2222,3333" not in txt2
     assert state["files"][11][2] is True
-    print("PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) reuses heap ctx with zero leak")
+    print("PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) Big-Endian+REC mode & zero leak verified")
 
     # PASS 5: Non-ICM chip (IMU_IS_ICM_VA == 0) does zero I2C writes
     uc.mem_write(FW_DATA.IMU_IS_ICM_VA, struct.pack("<B", 0))

@@ -23,15 +23,14 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.5.0-c103`）
+## 预编译发布包（最新版：`v1.5.1-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.5.0-c103/`](releases/v1.5.0-c103/RELEASE-README.md)（最新版 — 唤醒隐藏 `ICM-42605` 200 Hz 硬件陀螺仪 + Gyroflow `.gcsv` 导出 + 菜单槽位扩容至 23 项）**：
-  - `Z50II-C103-combo.zplugin`（`104,115 B`）：全功能六合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型动态热切换** + **视频竖拍记录方向** + **200 Hz 硬件陀螺仪 Gyroflow `.gcsv` 记录**）+ 100% 原厂字库中英双语菜单（共 10 项）。
-  - `Z50II-C103-gyro_gcsv.zplugin`（`16,985 B`）：独立 200 Hz 硬件陀螺仪 Gyroflow `.gcsv` 导出版。
-  - `Z50II-C103-ai_models.zplugin`（`24,924 B`）：独立 EXPEED 7 AI 对焦模型动态热切换版。
-  - `Z50II-C103-video_orient.zplugin`（`13,927 B`）：独立视频竖拍记录方向版。
+- **[`releases/v1.5.1-c103/`](releases/v1.5.1-c103/RELEASE-README.md)（最新版 — 真机热修：切换至 `0x40C8B450` 实时 IMU 周期轮询 + 动态 `INTF_CONFIG0` 小端序自动适配 + 50 ms 上电瞬态过滤）**：
+  - `Z50II-C103-combo.zplugin`（`104,484 B`）：全功能六合一合体包（含已修复的 200 Hz 硬件陀螺仪 Gyroflow `.gcsv` 记录）+ 100% 原厂字库中英双语菜单（共 10 项）。
+  - `Z50II-C103-gyro_gcsv.zplugin`（`17,362 B`）：独立 200 Hz 硬件陀螺仪 Gyroflow `.gcsv` 导出版。
+- **[`releases/v1.5.0-c103/`](releases/v1.5.0-c103/RELEASE-README.md)**：首发隐藏 `ICM-42605` 200 Hz 陀螺仪模块 + 菜单槽位扩容至 23 项。
 - **[`releases/v1.4.1-c103/`](releases/v1.4.1-c103/RELEASE-README.md)**：真机热修版（修复 AI 模型池上限回退 + 动态 SD 探测 + 全机中文字库 0 缺字，`Z50II-C103-combo.zplugin` `97,726 B`）。
 - **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)**：首发五合一合体包（新增视频竖拍记录方向）。
 - **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)**：四合一合体包（新增 EXPEED 7 AI 对焦模型热切换，`Z50II-C103-combo.zplugin` `88,236 B`）。

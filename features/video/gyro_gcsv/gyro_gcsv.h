@@ -24,10 +24,12 @@
 #define Z502_ICM_REG_FIFO_COUNTH  0x2Eu       /* 2B BE byte count */
 #define Z502_ICM_REG_FIFO_DATA    0x30u       /* 8B gyro-only packets */
 #define Z502_ICM_REG_SIG_RESET    0x4Bu       /* 0x02 = FIFO_FLUSH */
+#define Z502_ICM_REG_INTF_CFG0    0x4Cu       /* bit6=REC, bit5=COUNT_BE, bit4=DATA_BE */
 #define Z502_ICM_REG_PWR_MGMT0    0x4Eu       /* 0x0F = Gyro LN + Accel LN; 0x03 = Stock Accel-only */
 #define Z502_ICM_REG_GYRO_CFG0    0x4Fu       /* 0x47 = +/-500 dps @ 200 Hz (65.5 LSB/dps) */
 #define Z502_ICM_REG_FIFO_CFG1    0x5Fu       /* 0x02 = FIFO_GYRO_EN (8B packets) */
 #define Z502_ICM_REG_BANK_SEL     0x76u       /* 0x00 = Bank 0 */
+#define Z502_GYRO_WARMUP_SKIP     10u         /* skip first 50 ms startup transient @ 200 Hz */
 
 typedef struct {
     uint64_t t_ticks;
@@ -48,6 +50,9 @@ typedef struct {
     uint32_t          dropped;
     uint32_t          desyncs;
     uint32_t          stop_wait_ticks;
+    uint32_t          warmup_rem;
+    uint8_t           intf_cfg0;
+    uint8_t           pad8[3];
     uint64_t          t0_ticks;
     uint64_t          freq_hz;
     char              path[Z502_GYRO_PATH_MAX];

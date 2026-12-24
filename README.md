@@ -23,15 +23,14 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.5.0-c103`)
+## Prebuilt Releases (Latest: `v1.5.1-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.5.0-c103/`](releases/v1.5.0-c103/RELEASE-README.md) (Latest — Hidden `ICM-42605` 200 Hz Hardware Gyroscope + Gyroflow `.gcsv` Sidecar Export + 23-Item Menu Slot Pool)**:
-  - `Z50II-C103-combo.zplugin` (`104,115 B`): Full 6-in-1 (**Shutter Sound Pro** + **C15/C30 Pre-Release RAW & V1.2 Burst** + **Smooth Battery %/V HUD** + **Dynamic EXPEED 7 AI AF Model Hot-Switch** + **Video Recording Orientation** + **200 Hz Hardware Gyroflow `.gcsv` Logger**) + 100% stock-font-verified Simplified Chinese/English menus (10 native items).
-  - `Z50II-C103-gyro_gcsv.zplugin` (`16,985 B`): Standalone 200 Hz Hardware Gyroscope + Gyroflow `.gcsv` Sidecar Logger.
-  - `Z50II-C103-ai_models.zplugin` (`24,924 B`): Standalone Dynamic EXPEED 7 AI AF Model Hot-Switch.
-  - `Z50II-C103-video_orient.zplugin` (`13,927 B`): Standalone Video Recording Orientation.
+- **[`releases/v1.5.1-c103/`](releases/v1.5.1-c103/RELEASE-README.md) (Latest — On-Camera Hotfix: Live Periodic IMU Loop `0x40C8B450` + Dynamic `INTF_CONFIG0` Little-Endian Decoding + 50 ms Warmup Skip)**:
+  - `Z50II-C103-combo.zplugin` (`104,484 B`): Full 6-in-1 (with fixed 200 Hz Hardware Gyroflow `.gcsv` Logger) + 100% stock-font-verified Simplified Chinese/English menus (10 native items).
+  - `Z50II-C103-gyro_gcsv.zplugin` (`17,362 B`): Standalone Fixed 200 Hz Hardware Gyroscope + Gyroflow `.gcsv` Sidecar Logger.
+- **[`releases/v1.5.0-c103/`](releases/v1.5.0-c103/RELEASE-README.md)**: Initial hidden `ICM-42605` 200 Hz gyro module + 23-item menu slot pool expansion.
 - **[`releases/v1.4.1-c103/`](releases/v1.4.1-c103/RELEASE-README.md)**: On-camera hotfix (IPU pool bound `0x134C000` + dynamic SD AI model probing + 0 missing ZH_CN glyphs, `Z50II-C103-combo.zplugin` `97,726 B`).
 - **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)**: Initial 5-in-1 with Vertical / Rotated Video Recording Orientation.
 - **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)**: Full 4-in-1 with EXPEED 7 AI AF Model Live Hot-Switch (`Z50II-C103-combo.zplugin` `88,236 B`).

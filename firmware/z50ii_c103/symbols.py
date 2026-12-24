@@ -402,7 +402,7 @@ class FW_HOOKS:
     # MP4/MOV video track (Track 1) tkhd 36-byte transformation matrix copy
     VIDEO_TKHD_MATRIX_SITE = (0x40CF1E7C, 0x40CE61F8)
     # Hidden ICM-42605 200 Hz gyro wakeup & Gyroflow .gcsv sidecar logger
-    GYRO_IMU_POLL_SITE = (0x40C8E280, 0x40C8C450)
+    GYRO_IMU_POLL_SITE = (0x40C8B450, 0x40C8C450)
     GYRO_FILE_OPEN_SITE = (0x402E2CA8, 0x402E2AA0)
     GYRO_FILE_CREAT_SITE = (0x402E2F58, 0x402E2AA0)
     GYRO_MOVIE_STOP_SITE = (0x40CF1060, 0x40CF14EC)

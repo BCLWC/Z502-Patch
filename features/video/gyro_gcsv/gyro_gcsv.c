@@ -57,15 +57,17 @@ typedef struct {
     uint32_t       rx_len;
 } gyro_i2c_req_t;
 
-static const char k_gcsv_header[] =
+static const char k_gcsv_header_prefix[] =
     "GYROFLOW IMU LOG\n"
     "version,1.3\n"
     "id,Nikon_Z50II_z502patch\n"
     "orientation,XYZ\n"
-    "note,ICM-42605 200Hz +/-500dps\n"
     "tscale,0.000001\n"
     "gscale,0.000266462\n"
-    "t,gx,gy,gz\n";
+    "note,ICM-42605 200Hz +/-500dps intf=0x";
+
+static const char k_gcsv_header_cols[] = "\nt,gx,gy,gz\n";
+static const char k_hex_digits[] = "0123456789ABCDEF";
 
 static inline void dmb_ish(void) {
     __asm__ volatile("dmb ish" ::: "memory");
@@ -191,9 +193,15 @@ static int icm_read_reg(uint8_t reg, uint8_t *dst, uint32_t len) {
     return (rc == 0) ? 1 : 0;
 }
 
-static int icm_start_gyro_fifo(void) {
+static int icm_start_gyro_fifo(z502_gyro_ctx_t *ctx) {
     if (!icm_write_u8(Z502_ICM_REG_BANK_SEL, 0x00u)) {
         return 0;
+    }
+    uint8_t intf0 = 0x00u;
+    if (icm_read_reg(Z502_ICM_REG_INTF_CFG0, &intf0, 1u)) {
+        ctx->intf_cfg0 = intf0;
+    } else {
+        ctx->intf_cfg0 = 0x00u; /* Z50II stock default: Little-Endian */
     }
     if (!icm_write_u8(Z502_ICM_REG_GYRO_CFG0, 0x47u)) { /* +/-500 dps @ 200 Hz */
         return 0;
@@ -208,6 +216,7 @@ static int icm_start_gyro_fifo(void) {
         return 0;
     }
     (void)icm_write_u8(Z502_ICM_REG_SIG_RESET, 0x02u);  /* FIFO_FLUSH */
+    ctx->warmup_rem = Z502_GYRO_WARMUP_SKIP;
     return 1;
 }
 
@@ -224,8 +233,11 @@ static void icm_drain_fifo(z502_gyro_ctx_t *ctx) {
     if (!icm_read_reg(Z502_ICM_REG_FIFO_COUNTH, cnt_buf, 2u)) {
         return;
     }
-    uint32_t bytes = ((uint32_t)cnt_buf[0] << 8) | (uint32_t)cnt_buf[1];
-    uint32_t pkts = bytes >> 3;
+    uint8_t intf0 = ctx->intf_cfg0;
+    uint32_t raw_cnt = (intf0 & 0x20u)
+        ? (((uint32_t)cnt_buf[0] << 8) | (uint32_t)cnt_buf[1])
+        : (((uint32_t)cnt_buf[1] << 8) | (uint32_t)cnt_buf[0]);
+    uint32_t pkts = (intf0 & 0x40u) ? raw_cnt : (raw_cnt >> 3);
     if (pkts == 0u) {
         return;
     }
@@ -237,6 +249,7 @@ static void icm_drain_fifo(z502_gyro_ctx_t *ctx) {
     uint64_t step = ctx->freq_hz / 200ull;
     uint32_t done = 0u;
     uint8_t raw[16];
+    int data_be = ((intf0 & 0x10u) != 0u);
 
     while (done < pkts) {
         uint32_t batch = ((pkts - done) >= 2u) ? 2u : 1u;
@@ -252,9 +265,20 @@ static void icm_drain_fifo(z502_gyro_ctx_t *ctx) {
                 desync = 1;
                 break;
             }
-            int16_t gx = (int16_t)(((uint16_t)p[1] << 8) | (uint16_t)p[2]);
-            int16_t gy = (int16_t)(((uint16_t)p[3] << 8) | (uint16_t)p[4]);
-            int16_t gz = (int16_t)(((uint16_t)p[5] << 8) | (uint16_t)p[6]);
+            if (ctx->warmup_rem > 0u) {
+                ctx->warmup_rem--;
+                continue;
+            }
+            int16_t gx, gy, gz;
+            if (data_be) {
+                gx = (int16_t)(((uint16_t)p[1] << 8) | (uint16_t)p[2]);
+                gy = (int16_t)(((uint16_t)p[3] << 8) | (uint16_t)p[4]);
+                gz = (int16_t)(((uint16_t)p[5] << 8) | (uint16_t)p[6]);
+            } else {
+                gx = (int16_t)(((uint16_t)p[2] << 8) | (uint16_t)p[1]);
+                gy = (int16_t)(((uint16_t)p[4] << 8) | (uint16_t)p[3]);
+                gz = (int16_t)(((uint16_t)p[6] << 8) | (uint16_t)p[5]);
+            }
             uint32_t rem = pkts - 1u - (done + i);
             uint64_t ts = (now > (uint64_t)rem * step) ? (now - (uint64_t)rem * step) : now;
 
@@ -449,7 +473,7 @@ uint64_t z502_gyro_imu_poll_wrap(void) {
 
     if (st == Z502_GYRO_ST_ARMED) {
         if (!ctx->imu_active) {
-            if (icm_start_gyro_fifo()) {
+            if (icm_start_gyro_fifo(ctx)) {
                 ctx->imu_active = 1u;
                 dmb_ish();
                 ctx->state = Z502_GYRO_ST_RECORDING;
@@ -508,9 +532,14 @@ void z502_gyro_gcsv_tick(void) {
         int32_t fd = GYRO_FILE_CREAT(ctx->path, 0x20u);
         if (fd >= 0) {
             ctx->fd = fd;
-            uint32_t hlen = (uint32_t)(sizeof(k_gcsv_header) - 1u);
-            (void)append_bytes(ctx->io_buf, 0u, k_gcsv_header, hlen);
-            flush_io_buf(ctx, hlen);
+            uint32_t pos = 0u;
+            pos = append_bytes(ctx->io_buf, pos, k_gcsv_header_prefix,
+                               (uint32_t)(sizeof(k_gcsv_header_prefix) - 1u));
+            ctx->io_buf[pos++] = (uint8_t)k_hex_digits[(ctx->intf_cfg0 >> 4) & 0xFu];
+            ctx->io_buf[pos++] = (uint8_t)k_hex_digits[ctx->intf_cfg0 & 0xFu];
+            pos = append_bytes(ctx->io_buf, pos, k_gcsv_header_cols,
+                               (uint32_t)(sizeof(k_gcsv_header_cols) - 1u));
+            flush_io_buf(ctx, pos);
             ctx->header_written = 1u;
         }
     }
