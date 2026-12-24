@@ -86,7 +86,9 @@
 #define FW_FN_FILE_DISPATCH       0x402E2AA0ULL /* internal FS request dispatcher */
 #define FW_FN_FILE_READ           0x402E2D60ULL
 #define FW_FN_FILE_WRITE          0x402E2DCCULL /* int (fd, src, bytes, *actual) */
+#define FW_FN_FILE_SEEK64         0x402E2EA8ULL /* int (fd, off64, whence, *pos64) -> 1 on OK */
 #define FW_FN_FILE_CREAT          0x402E2F18ULL /* int (path, attr=0x20) -> fd */
+#define FW_FN_FILE_UNLINK         0x402E2FBCULL /* int (path) */
 #define FW_FN_FILE_CLOSE          0x402E2CC0ULL
 #define FW_FN_FILE_SIZE           0x402E2E38ULL
 #define FW_FN_I2C_LOCK            0x40CA7978ULL /* int (uint32_t handle) -> 0 on OK */

@@ -38,8 +38,8 @@
  *                                             3=Airplane, 4=People+Vehicle)
  *   bits 8..10  Z502_PERSIST_W2_VIDEO_ORIENT  Video recording orientation (0=Off, 1=Auto,
  *                                             2=90 CW, 3=270 CCW, 4=180)
- *   bit  11     Z502_PERSIST_W2_GYRO_GCSV     Gyroflow .gcsv 200 Hz IMU logger (0=Off, 1=On)
- *   bit  12     reserved (keep zero until explicitly allocated)
+ *   bits 11..12 Z502_PERSIST_W2_GYRO_GCSV     Gyroflow 200 Hz IMU mode (0=Off, 1=Embed .MOV,
+ *                                             2=Sidecar .gcsv, 3=Both)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
@@ -72,7 +72,7 @@
 #define Z502_PERSIST_W2_VIDEO_ORIENT_SHIFT 8u
 #define Z502_PERSIST_W2_VIDEO_ORIENT_MASK  0x7u
 #define Z502_PERSIST_W2_GYRO_GCSV_SHIFT    11u
-#define Z502_PERSIST_W2_GYRO_GCSV_MASK     0x1u
+#define Z502_PERSIST_W2_GYRO_GCSV_MASK     0x3u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);

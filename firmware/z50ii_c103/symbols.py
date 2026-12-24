@@ -270,7 +270,9 @@ class FW_FUNCS:
     FILE_DISPATCH = 0x402E2AA0        # internal FS request dispatcher called by FILE_OPEN/CREAT/WRITE
     FILE_READ = 0x402E2D60
     FILE_WRITE = 0x402E2DCC           # int (int fd, const void *src, uint32_t bytes, uint32_t *actual)
+    FILE_SEEK64 = 0x402E2EA8          # int (int fd, int64_t off, uint32_t whence, int64_t *pos) -> 1 on OK
     FILE_CREAT = 0x402E2F18           # int (const char *path, uint32_t attr=0x20) -> fd (create+trunc)
+    FILE_UNLINK = 0x402E2FBC          # int (const char *path)
     FILE_CLOSE = 0x402E2CC0
     FILE_SIZE = 0x402E2E38
     I2C_LOCK = 0x40CA7978             # int (uint32_t handle) -> 0 on OK

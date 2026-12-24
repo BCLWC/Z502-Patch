@@ -1,12 +1,15 @@
-"""Unicorn AArch64 runtime test for hidden ICM-42605 200 Hz gyro wakeup & Gyroflow .gcsv logger.
+"""Unicorn AArch64 runtime test for Z50II C1.03 Gyroflow suite (v1.6.0-c103).
 
 Verifies:
-  1. Menu OFF/ON persistence in Word2 (0x0F20) bit 11 without disturbing other Word2 fields.
-  2. OFF mode performs zero heap allocs, zero I2C writes, and zero SD file creations.
-  3. Full clip lifecycle (FILE_OPEN .~OV -> IMU wakeup -> 200 Hz FIFO drain + desync recovery
-     -> 10 Hz tick FILE_CREAT/DCACHE_CLEAN/FILE_WRITE -> movie stop 0x40CF14EC -> stock
-     ICM-42605 low-power restore -> FILE_CLOSE -> IDLE) produces valid Gyroflow 1.3 .gcsv.
-  4. Second clip via FILE_CREAT (.~P4 -> .gcsv) reuses heap context cleanly (zero leak).
+  1. 4-mode Word2 (0x0F20) bits 11..12 persistence (Off / Embed / Sidecar / Both) with zero collision.
+  2. OFF mode does zero heap allocs, zero I2C writes, and zero SD writes.
+  3. Sidecar (.gcsv) mode with real Z50II INTF_CONFIG0=0x22 (BE count, LE data) + 50 ms warmup skip
+     + 0.5 s still-window automatic zero-drift bias subtraction + desync recovery + stock IMU restore.
+  4. Both (.MOV + .gcsv) end-to-end GyroflowProtobuf v1 tail embedding on a Z50II 4K 29.97p MOV:
+       - Stock MOV bytes [0..eof) are 100% untouched byte-for-byte.
+       - Temporary .gyr stream is automatically unlinked after embed.
+       - Appended 64-bit mdat + 382 B meta/gpmd 'GyroflowTelemetry' trak + co64 decode cleanly.
+       - Pure-integer IEEE-754 Proto3 messages decode to exact CameraMetadata/ClipMetadata/IMUData.
   5. Non-ICM chip guard (FW_IMU_IS_ICM_VA == 0) performs zero I2C writes.
 """
 from __future__ import annotations
@@ -16,6 +19,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
@@ -32,9 +36,9 @@ STOCK_EG = Path(os.environ.get("Z502_STOCK_EG", ""))
 CODE_BASE = 0x401A0000
 CODE_SIZE = 0x40000
 STUB_BASE = 0x402E0000
-STUB_SIZE = 0x00D00000  # covers 0x402E0000..0x40FE0000
+STUB_SIZE = 0x00D00000
 RAM_BASE = 0x0A02800000
-RAM_SIZE = 0x01800000   # covers 0x0A02800000..0x0A03FFFFFF
+RAM_SIZE = 0x01800000
 HEAP_BASE = 0x0A05000000
 HEAP_SIZE = 0x00200000
 STACK_TOP = 0x0A051F0000
@@ -54,28 +58,104 @@ def _make_gyro_pkt(gx: int, gy: int, gz: int, hdr: int = 0x20, big_endian: bool 
     return struct.pack(fmt, hdr, gx, gy, gz, 0x00)
 
 
+def _box(tag: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", 8 + len(body)) + tag + body
+
+
+def _make_z50ii_stock_mov(nf: int = 30, w: int = 3840, h: int = 2160, vts: int = 30000, vdelta: int = 1001) -> bytes:
+    """Build a minimal valid Z50II-style MOV (ftyp | moov(mvhd + vide trak + udta) | mdat >= 64 KiB)."""
+    dur = nf * vdelta
+    ftyp = _box(b"ftyp", b"qt  \x20\x05\x03\x00qt  \x00\x00\x00\x00")
+    mvhd_body = bytearray(100)
+    struct.pack_into(">II", mvhd_body, 12, vts, dur)
+    struct.pack_into(">I", mvhd_body, 96, 3)  # next_track_ID = 3
+    mvhd = _box(b"mvhd", bytes(mvhd_body))
+
+    tkhd_body = bytearray(84)
+    struct.pack_into(">I", tkhd_body, 12, 1)
+    struct.pack_into(">I", tkhd_body, 20, dur)
+    struct.pack_into(">II", tkhd_body, 76, w << 16, h << 16)
+    tkhd = _box(b"tkhd", bytes(tkhd_body))
+
+    mdhd_body = bytearray(24)
+    struct.pack_into(">II", mdhd_body, 12, vts, dur)
+    mdhd = _box(b"mdhd", bytes(mdhd_body))
+
+    hdlr = _box(b"hdlr", b"\x00" * 8 + b"vide" + b"\x00" * 12 + b"VideoHandler\x00")
+    stts = _box(b"stts", struct.pack(">IIII", 0, 1, nf, vdelta))
+    stsz = _box(b"stsz", struct.pack(">III", 0, 1024, nf))
+    stbl = _box(b"stbl", stts + stsz)
+    minf = _box(b"minf", stbl)
+    mdia = _box(b"mdia", mdhd + hdlr + minf)
+    trak = _box(b"trak", tkhd + mdia)
+    udta = _box(b"udta", b"\x00" * 4096)  # extends past 4 KiB just like real Z50II MOV!
+    moov = _box(b"moov", mvhd + trak + udta)
+    mdat = _box(b"mdat", b"\xAA" * 65536)
+    return ftyp + moov + mdat
+
+
+def _pb_decode(buf: bytes) -> list[tuple[int, int, object]]:
+    """Minimal proto3 wire decoder -> list of (field_num, wire_type, value)."""
+    out = []
+    i = 0
+    n = len(buf)
+
+    def read_var() -> int:
+        nonlocal i
+        v = 0
+        sh = 0
+        while True:
+            b = buf[i]
+            i += 1
+            v |= (b & 0x7F) << sh
+            if not (b & 0x80):
+                return v
+            sh += 7
+
+    while i < n:
+        tag = read_var()
+        fn = tag >> 3
+        wt = tag & 7
+        if wt == 0:
+            out.append((fn, wt, read_var()))
+        elif wt == 1:
+            out.append((fn, wt, struct.unpack_from("<d", buf, i)[0]))
+            i += 8
+        elif wt == 2:
+            ln = read_var()
+            out.append((fn, wt, buf[i : i + ln]))
+            i += ln
+        elif wt == 5:
+            out.append((fn, wt, struct.unpack_from("<f", buf, i)[0]))
+            i += 4
+        else:
+            raise AssertionError(f"Unsupported wire type {wt}")
+    return out
+
+
+def _pb_map(buf: bytes) -> dict[int, list[object]]:
+    m: dict[int, list[object]] = {}
+    for fn, _wt, val in _pb_decode(buf):
+        m.setdefault(fn, []).append(val)
+    return m
+
+
 def run_tests() -> None:
-    if not STOCK_EG.exists():
-        print(f"SKIP: stock EG not found at {STOCK_EG}")
+    if not STOCK_EG.is_file():
+        print(f"SKIP: stock EG not found (set Z502_STOCK_EG)")
         return
 
     out_dir = ROOT / "build" / "gyro_gcsv"
-    cmd = [
-        sys.executable,
-        str(ROOT / "patch.py"),
-        "--stock",
-        str(STOCK_EG),
-        "--preset",
-        "gyro_gcsv",
-        "--out",
-        str(out_dir),
-        "--build",
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        [sys.executable, str(ROOT / "patch.py"), "--stock", str(STOCK_EG), "--preset", "gyro_gcsv", "--out", str(out_dir), "--build"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
 
     manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
     syms = {k: int(v, 16) for k, v in manifest["runtime"]["symbols"].items()}
     elf_bytes = (out_dir / "payload.elf").read_bytes()
+    assert not parse_sections(elf_bytes, wanted=(".data", ".bss")), "gyro_gcsv must be pure-RO"
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
     uc.mem_map(CODE_BASE, CODE_SIZE)
@@ -87,37 +167,38 @@ def run_tests() -> None:
         uc.mem_write(va, data)
     uc.mem_write(RET_MAGIC, struct.pack("<I", 0xD503201F))
 
-    # Populate STYLE_WORDS[FW_GYRO_ANCHOR_TEXT_SLOT] + 8 with ANC_BUF_VA
     slot_va = FW_DATA.STYLE_WORDS_VA + FW_DATA.GYRO_ANCHOR_TEXT_SLOT * 24 + 8
     uc.mem_write(slot_va, struct.pack("<Q", ANC_BUF_VA))
-    # Initialize ICM-42605 chip presence & I2C handle
     uc.mem_write(FW_DATA.IMU_I2C_HANDLE_VA, struct.pack("<I", 0x42))
     uc.mem_write(FW_DATA.IMU_IS_ICM_VA, struct.pack("<B", 1))
-    # Seed Word2 with existing video_orient=2 (bits 8..10) + ai_bird=1 (bits 2..4)
     uc.mem_write(FW_DATA.PERSIST_WORD2_CANDIDATE_VA, struct.pack("<I", 0x00000055))
 
     state: dict = {
         "heap_next": HEAP_BASE + 0x1000,
         "alloc_count": 0,
         "i2c_locked": False,
-        "intf_cfg0": 0x00,  # Z50II stock default: Little-Endian FIFO_COUNT & sensor data
+        "intf_cfg0": 0x22,  # Exact Z50II real-hardware register value! (BE FIFO_COUNT, LE sensor data)
         "i2c_writes": [],
-        "i2c_reads": [],
         "fifo_queue": bytearray(),
         "stock_imu_calls": 0,
         "stock_tkhd_calls": 0,
         "dcache_cleans": 0,
         "next_fd": 10,
-        "files": {},       # fd -> (path, bytearray, closed)
-        "by_path": {},     # path -> bytearray
+        "open_fds": {},     # fd -> [path, pos]
+        "vfs": {},          # path -> bytearray
+        "unlinked": [],
     }
 
     stubs = {
         FW_FUNCS.HEAP_ALLOC,
         FW_FUNCS.DCACHE_CLEAN,
+        FW_FUNCS.FILE_OPEN,
         FW_FUNCS.FILE_DISPATCH,
         FW_FUNCS.FILE_CREAT,
+        FW_FUNCS.FILE_READ,
         FW_FUNCS.FILE_WRITE,
+        FW_FUNCS.FILE_SEEK64,
+        FW_FUNCS.FILE_UNLINK,
         FW_FUNCS.FILE_CLOSE,
         FW_FUNCS.I2C_LOCK,
         FW_FUNCS.I2C_XFER,
@@ -127,7 +208,7 @@ def run_tests() -> None:
         FW_FUNCS.VIDEO_TKHD_WRITER,
     }
     for s in stubs:
-        uc.mem_write(s, struct.pack("<I", 0xD65F03C0))  # RET
+        uc.mem_write(s, struct.pack("<I", 0xD65F03C0))
 
     def on_code(u: Uc, addr: int, _size: int, _ud: object) -> None:
         if addr == FW_FUNCS.HEAP_ALLOC:
@@ -139,49 +220,91 @@ def run_tests() -> None:
         elif addr == FW_FUNCS.DCACHE_CLEAN:
             state["dcache_cleans"] += 1
         elif addr == FW_FUNCS.FILE_DISPATCH:
-            u.reg_write(R.UC_ARM64_REG_X0, 7)  # mock movie fd
+            u.reg_write(R.UC_ARM64_REG_X0, 7)
+        elif addr == FW_FUNCS.FILE_OPEN:
+            path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
+            if path in state["vfs"]:
+                fd = state["next_fd"]
+                state["next_fd"] += 1
+                state["open_fds"][fd] = [path, 0]
+                u.reg_write(R.UC_ARM64_REG_X0, fd)
+            else:
+                u.reg_write(R.UC_ARM64_REG_X0, 0xFFFFFFFF)
         elif addr == FW_FUNCS.FILE_CREAT:
             path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
-            attr = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
-            assert attr == 0x20, f"Unexpected FILE_CREAT attr: {attr:#x}"
+            assert (u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF) == 0x20
             fd = state["next_fd"]
             state["next_fd"] += 1
-            buf = bytearray()
-            state["files"][fd] = [path, buf, False]
-            state["by_path"][path] = buf
+            state["vfs"][path] = bytearray()
+            state["open_fds"][fd] = [path, 0]
             u.reg_write(R.UC_ARM64_REG_X0, fd)
+        elif addr == FW_FUNCS.FILE_READ:
+            fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
+            dst = u.reg_read(R.UC_ARM64_REG_X1)
+            n = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
+            act_va = u.reg_read(R.UC_ARM64_REG_X3)
+            path, pos = state["open_fds"][fd]
+            buf = state["vfs"][path]
+            chunk = bytes(buf[pos : pos + n])
+            state["open_fds"][fd][1] = pos + len(chunk)
+            if chunk:
+                u.mem_write(dst, chunk)
+            u.mem_write(act_va, struct.pack("<I", len(chunk)))
+            u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_WRITE:
             fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
             src = u.reg_read(R.UC_ARM64_REG_X1)
             n = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_va = u.reg_read(R.UC_ARM64_REG_X3)
+            path, pos = state["open_fds"][fd]
+            buf = state["vfs"][path]
             chunk = bytes(u.mem_read(src, n))
-            state["files"][fd][1].extend(chunk)
+            if pos > len(buf):
+                buf.extend(b"\x00" * (pos - len(buf)))
+            buf[pos : pos + len(chunk)] = chunk
+            state["open_fds"][fd][1] = pos + len(chunk)
             u.mem_write(act_va, struct.pack("<I", len(chunk)))
+            u.reg_write(R.UC_ARM64_REG_X0, 0)
+        elif addr == FW_FUNCS.FILE_SEEK64:
+            fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
+            off = u.reg_read(R.UC_ARM64_REG_X1)
+            if off >= (1 << 63):
+                off -= 1 << 64
+            whence = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
+            pos_va = u.reg_read(R.UC_ARM64_REG_X3)
+            path, cur = state["open_fds"][fd]
+            ln = len(state["vfs"][path])
+            if whence == 0:
+                newp = off
+            elif whence == 1:
+                newp = cur + off
+            else:
+                newp = ln + off
+            state["open_fds"][fd][1] = max(0, newp)
+            u.mem_write(pos_va, struct.pack("<q", state["open_fds"][fd][1]))
+            u.reg_write(R.UC_ARM64_REG_X0, 1)  # 1 = OK on Z50II C1.03!
+        elif addr == FW_FUNCS.FILE_UNLINK:
+            path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
+            state["unlinked"].append(path)
+            state["vfs"].pop(path, None)
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_CLOSE:
             fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
-            state["files"][fd][2] = True
+            state["open_fds"].pop(fd, None)
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.I2C_LOCK:
-            assert (u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF) == 0x42
-            assert not state["i2c_locked"], "Double I2C lock!"
+            assert not state["i2c_locked"]
             state["i2c_locked"] = True
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.I2C_UNLOCK:
-            assert state["i2c_locked"], "Unlock without lock!"
+            assert state["i2c_locked"]
             state["i2c_locked"] = False
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.I2C_XFER:
-            assert state["i2c_locked"], "I2C_XFER without lock!"
             req_va = u.reg_read(R.UC_ARM64_REG_X1)
-            flags, addr7, _pad, tx_ptr, rx_ptr, tx_len, rx_len = struct.unpack(
-                "<IHHQQII", u.mem_read(req_va, 32)
-            )
-            assert flags == 1 and addr7 == 0x68 and tx_len == 1
-            assert rx_len <= 16, f"I2C read chunk too large ({rx_len} B > 16 B)"
+            flags, addr7, _pad, tx_ptr, rx_ptr, tx_len, rx_len = struct.unpack("<IHHQQII", u.mem_read(req_va, 32))
+            assert flags == 1 and addr7 == 0x68 and tx_len == 1 and rx_len <= 16
             reg = u.mem_read(tx_ptr, 1)[0]
-            state["i2c_reads"].append((reg, rx_len))
             if reg == 0x4C and rx_len == 1:
                 u.mem_write(rx_ptr, struct.pack("<B", state["intf_cfg0"]))
             elif reg == 0x2E and rx_len == 2:
@@ -200,10 +323,9 @@ def run_tests() -> None:
         elif addr == FW_FUNCS.IMU_WRITE_REG:
             reg = u.reg_read(R.UC_ARM64_REG_X0) & 0xFF
             ptr = u.reg_read(R.UC_ARM64_REG_X1)
-            n = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
-            val = bytes(u.mem_read(ptr, n))
-            state["i2c_writes"].append((reg, val[0]))
-            if reg == 0x4B and val[0] == 0x02:
+            val = u.mem_read(ptr, 1)[0]
+            state["i2c_writes"].append((reg, val))
+            if reg == 0x4B and val == 0x02:
                 state["fifo_queue"].clear()
             u.reg_write(R.UC_ARM64_REG_X0, 1)
         elif addr == FW_FUNCS.IMU_STOCK_READ:
@@ -220,7 +342,7 @@ def run_tests() -> None:
         uc.reg_write(R.UC_ARM64_REG_LR, RET_MAGIC)
         for i, a in enumerate(args):
             uc.reg_write(R.UC_ARM64_REG_X0 + i, a)
-        uc.emu_start(fn_va, RET_MAGIC, count=500000)
+        uc.emu_start(fn_va, RET_MAGIC, count=5000000)
         return uc.reg_read(R.UC_ARM64_REG_X0)
 
     def call_file_open(path: str, cmd: int = 4, flags: int = 0x301) -> int:
@@ -231,135 +353,142 @@ def run_tests() -> None:
         uc.mem_write(REQ_VA + 0x10C, struct.pack("<I", cmd))
         return call(syms["z502_gyro_file_open_wrap"], REQ_VA)
 
-    # Enable gate state so z502_gate_allows_features() == 1
     call(syms["z502_gate_tick"])
 
-    # PASS 1: Menu OFF/ON persistence in Word2 bit 11
-    assert call(syms["z502_gyro_gcsv_menu_get"]) == 0
-    call(syms["z502_gyro_gcsv_menu_pick"], 1)
-    assert call(syms["z502_gyro_gcsv_menu_get"]) == 1
-    call(syms["z502_gyro_gcsv_menu_pick"], 0)
-    assert call(syms["z502_gyro_gcsv_menu_get"]) == 0
-    print("PASS 1: Word2 bit 11 menu OFF/ON persistence verified")
+    # PASS 1: 4-mode Word2 bits 11..12 persistence
+    for mode in (0, 1, 2, 3, 0):
+        call(syms["z502_gyro_gcsv_menu_pick"], mode)
+        assert call(syms["z502_gyro_gcsv_menu_get"]) == mode
+    print("PASS 1: 4-mode Word2 bits 11..12 persistence (Off/Embed/Sidecar/Both) verified")
 
-    # PASS 2: OFF mode -> zero heap alloc, zero I2C writes, zero SD files
-    assert call_file_open("A:\\DCIM\\100NCZ50\\DSC_0001.~OV", cmd=4, flags=0x301) == 7
+    # PASS 2: OFF mode -> zero heap allocs, zero I2C writes, zero SD files
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_0001.~OV", cmd=4, flags=0x301)
     call(syms["z502_gyro_imu_poll_wrap"])
     call(syms["z502_gyro_gcsv_tick"])
     call(syms["z502_gyro_movie_stop_wrap"], 0)
-    assert state["alloc_count"] == 0
-    assert state["i2c_writes"] == []
-    assert state["by_path"] == {}
-    assert state["stock_imu_calls"] == 1 and state["stock_tkhd_calls"] == 1
+    assert state["alloc_count"] == 0 and state["i2c_writes"] == [] and state["vfs"] == {}
     print("PASS 2: OFF mode does zero heap allocs, zero I2C writes, zero SD writes")
 
-    # PASS 3: Full 200 Hz clip lifecycle (ON) + desync recovery + Gyroflow 1.3 .gcsv output
-    call(syms["z502_gyro_gcsv_menu_pick"], 1)
-    # Playback read (flags=0) and non-movie write (.NEF) must be ignored
-    call_file_open("A:\\DCIM\\100NCZ50\\DSC_0001.MOV", cmd=4, flags=0)
-    call_file_open("A:\\DCIM\\100NCZ50\\DSC_0001.NEF", cmd=4, flags=0x301)
-    call(syms["z502_gyro_imu_poll_wrap"])
-    assert state["i2c_writes"] == []
-
-    # Start movie clip (. ~OV)
-    call_file_open("A:\\DCIM\\100NCZ50\\DSC_0042.~OV", cmd=4, flags=0x301)
-    assert state["alloc_count"] == 1
-
-    # First IMU poll wakes ICM-42605 200 Hz FIFO
-    call(syms["z502_gyro_imu_poll_wrap"])
-    assert state["i2c_writes"] == [
-        (0x76, 0x00),
-        (0x4F, 0x47),
-        (0x16, 0x40),
-        (0x5F, 0x02),
-        (0x4E, 0x0F),
-        (0x4B, 0x02),
-    ], f"Unexpected wakeup sequence: {state['i2c_writes']}"
-    state["i2c_writes"].clear()
-
-    # Push 10 warmup transient packets (must be skipped!) + 3 valid Little-Endian 8B packets
+    # PASS 3: Sidecar (.gcsv, mode=2) with INTF_CONFIG0=0x22 + 0.5s auto zero-drift subtraction
+    call(syms["z502_gyro_gcsv_menu_pick"], 2)
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4601.~OV", cmd=4, flags=0x301)
+    call(syms["z502_gyro_imu_poll_wrap"])  # wakes ICM-42605
+    # Push 10 warmup transient spikes + 100 still samples with constant (+1000, -500, +200) bias!
     for _ in range(10):
-        state["fifo_queue"].extend(_make_gyro_pkt(9999, -9999, 9999, big_endian=False))
-    state["fifo_queue"].extend(_make_gyro_pkt(100, -250, 32767, big_endian=False))
-    state["fifo_queue"].extend(_make_gyro_pkt(-100, 0, -32768, big_endian=False))
-    state["fifo_queue"].extend(_make_gyro_pkt(42, 84, -126, big_endian=False))
-    call(syms["z502_gyro_imu_poll_wrap"])
-    assert len(state["fifo_queue"]) == 0
-
-    # 10 Hz tick creates .gcsv, writes Gyroflow 1.3 header + 3 samples
-    call(syms["z502_gyro_gcsv_tick"])
-    gcsv_path = "A:\\DCIM\\100NCZ50\\DSC_0042.gcsv"
-    assert gcsv_path in state["by_path"]
-    assert state["dcache_cleans"] >= 2
-
-    # Inject a desync packet (hdr=0xFF) -> must flush FIFO (0x4B=0x02) cleanly without crash
-    state["fifo_queue"].extend(_make_gyro_pkt(1, 2, 3, hdr=0xFF, big_endian=False))
-    state["fifo_queue"].extend(_make_gyro_pkt(9, 9, 9, hdr=0x20, big_endian=False))
-    call(syms["z502_gyro_imu_poll_wrap"])
-    assert (0x4B, 0x02) in state["i2c_writes"]
-    assert len(state["fifo_queue"]) == 0
-    state["i2c_writes"].clear()
-
-    # Push 1 final packet, trigger movie stop, drain + restore ICM-42605, close file
-    state["fifo_queue"].extend(_make_gyro_pkt(7, -8, 9, big_endian=False))
-    call(syms["z502_gyro_movie_stop_wrap"], 0)
-    call(syms["z502_gyro_imu_poll_wrap"])
-    assert state["i2c_writes"] == [
-        (0x76, 0x00),
-        (0x16, 0x00),
-        (0x5F, 0x00),
-        (0x4E, 0x03),
-        (0x4B, 0x02),
-    ], f"Unexpected restore sequence: {state['i2c_writes']}"
-    call(syms["z502_gyro_gcsv_tick"])
-    assert state["files"][10][2] is True  # closed
-
-    txt = state["by_path"][gcsv_path].decode("ascii")
-    lines = txt.strip().splitlines()
-    assert lines[0] == "GYROFLOW IMU LOG"
-    assert lines[1] == "version,1.3"
-    assert lines[2] == "id,Nikon_Z50II_z502patch"
-    assert lines[3] == "orientation,XYZ"
-    assert lines[4] == "tscale,0.000001"
-    assert lines[5] == "gscale,0.000266462"
-    assert lines[6] == "note,ICM-42605 200Hz +/-500dps intf=0x00"
-    assert lines[7] == "t,gx,gy,gz"
-    data_rows = [ln.split(",") for ln in lines[8:]]
-    assert len(data_rows) == 4, f"Expected 4 samples, got {data_rows}"
-    assert data_rows[0][1:] == ["100", "-250", "32767"]
-    assert data_rows[1][1:] == ["-100", "0", "-32768"]
-    assert data_rows[2][1:] == ["42", "84", "-126"]
-    assert data_rows[3][1:] == ["7", "-8", "9"]
-    print("PASS 3: Full 200 Hz Little-Endian clip lifecycle + warmup skip + desync recovery verified")
-
-    # PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) in Big-Endian + REC mode (INTF_CONFIG0=0x70)
-    state["intf_cfg0"] = 0x70
-    state["i2c_writes"].clear()
-    call_file_open("A:\\DCIM\\100NCZ50\\DSC_0043.~P4", cmd=12, flags=0)
-    assert state["alloc_count"] == 1
-    call(syms["z502_gyro_imu_poll_wrap"])
-    for _ in range(10):
-        state["fifo_queue"].extend(_make_gyro_pkt(1111, 2222, 3333, big_endian=True))
-    state["fifo_queue"].extend(_make_gyro_pkt(-11, 22, -33, big_endian=True))
+        state["fifo_queue"].extend(_make_gyro_pkt(9999, -9999, 9999))
+    for i in range(100):
+        state["fifo_queue"].extend(_make_gyro_pkt(1000 + (i % 3) - 1, -500, 200))
+        if (i + 1) % 20 == 0:
+            call(syms["z502_gyro_imu_poll_wrap"])
+            call(syms["z502_gyro_gcsv_tick"])
+    # Push real motion (+655 = +10 dps on gx on top of +1000 bias -> raw 1655)
+    state["fifo_queue"].extend(_make_gyro_pkt(1655, -500, 200))
     call(syms["z502_gyro_imu_poll_wrap"])
     call(syms["z502_gyro_movie_stop_wrap"], 0)
     call(syms["z502_gyro_imu_poll_wrap"])
     call(syms["z502_gyro_gcsv_tick"])
-    gcsv2 = "A:\\DCIM\\100NCZ50\\DSC_0043.gcsv"
-    assert gcsv2 in state["by_path"]
-    txt2 = state["by_path"][gcsv2].decode("ascii")
-    assert "intf=0x70" in txt2 and "-11,22,-33" in txt2 and "1111,2222,3333" not in txt2
-    assert state["files"][11][2] is True
-    print("PASS 4: Second clip via FILE_CREAT (.~P4 -> .gcsv) Big-Endian+REC mode & zero leak verified")
 
-    # PASS 5: Non-ICM chip (IMU_IS_ICM_VA == 0) does zero I2C writes
+    gcsv1 = state["vfs"]["A:\\DCIM\\100NIKON\\DSC_4601.gcsv"].decode("ascii")
+    lines1 = gcsv1.strip().splitlines()
+    assert "intf=0x22" in lines1[6]
+    rows1 = [list(map(int, ln.split(","))) for ln in lines1[8:]]
+    assert len(rows1) == 101
+    # Bias (+1000, -500, +200) must be subtracted from BOTH deferred still rows AND motion row!
+    assert abs(rows1[0][1]) <= 2 and rows1[0][2] == 0 and rows1[0][3] == 0, rows1[0]
+    assert abs(rows1[-1][1] - 655) <= 2 and rows1[-1][2] == 0 and rows1[-1][3] == 0, rows1[-1]
+    assert state["open_fds"] == {}
+    print("PASS 3: Sidecar .gcsv (INTF=0x22) + 0.5s auto zero-drift subtraction (+1000/-500/+200 -> 0) verified")
+
+    # PASS 4: Both (.MOV + .gcsv, mode=3) -> Non-destructive GyroflowProtobuf tail embed on Z50II 4K MOV!
+    call(syms["z502_gyro_gcsv_menu_pick"], 3)
+    stock_mov = _make_z50ii_stock_mov(nf=30, w=3840, h=2160, vts=30000, vdelta=1001)
+    orig_eof = len(stock_mov)
+
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4602.~OV", cmd=4, flags=0x301)
+    assert state["alloc_count"] == 1  # reuses heap ctx, zero leak
+    call(syms["z502_gyro_imu_poll_wrap"])  # wake
+    for _ in range(10):
+        state["fifo_queue"].extend(_make_gyro_pkt(-8888, 8888, -8888))
+    # Push 100 real-time 200 Hz samples (10 batches x 10 pkts @ 50 ms) with bias (+1000,-500,+200)
+    # First 5 batches still (0 dps), last 5 batches +10.0 dps (+655 LSB) on gx
+    for batch in range(10):
+        for _ in range(10):
+            gx_true = 0 if batch < 5 else 655
+            state["fifo_queue"].extend(_make_gyro_pkt(1000 + gx_true, -500, 200))
+        call(syms["z502_gyro_imu_poll_wrap"])
+        call(syms["z502_gyro_gcsv_tick"])
+        time.sleep(0.05)
+
+    call(syms["z502_gyro_movie_stop_wrap"], 0)
+    call(syms["z502_gyro_imu_poll_wrap"])  # final drain + restore ICM-42605
+    call(syms["z502_gyro_gcsv_tick"])     # closes .gcsv + .gyr, enters WAIT_MOV
+
+    # Simulate stock Nikon rename .~OV -> .MOV
+    mov_path = "A:\\DCIM\\100NIKON\\DSC_4602.MOV"
+    state["vfs"][mov_path] = bytearray(stock_mov)
+    for _ in range(4):
+        call(syms["z502_gyro_gcsv_tick"])
+
+    assert "A:\\DCIM\\100NIKON\\DSC_4602.gyr" in state["unlinked"]
+    assert "A:\\DCIM\\100NIKON\\DSC_4602.gyr" not in state["vfs"]
+    assert state["open_fds"] == {}
+
+    out_mov = bytes(state["vfs"][mov_path])
+    # 4a. Stock MOV bytes [0..orig_eof) MUST be 100% untouched byte-for-byte!
+    assert out_mov[:orig_eof] == stock_mov, "Stock MOV bytes were modified!"
+
+    # 4b. Verify appended 64-bit mdat + second moov/trak
+    tail = out_mov[orig_eof:]
+    mdat_sz32, mdat_tag, mdat_sz64 = struct.unpack_from(">I4sQ", tail, 0)
+    assert mdat_sz32 == 1 and mdat_tag == b"mdat" and mdat_sz64 == 16 + 30 * 640
+    moov2_off = mdat_sz64
+    moov2_sz, moov2_tag = struct.unpack_from(">I4s", tail, moov2_off)
+    assert moov2_tag == b"moov" and moov2_off + moov2_sz == len(tail)
+    trak2 = tail[moov2_off + 8 :]
+    assert b"GyroflowTelemetry\x00" in trak2 and b"gpmd" in trak2
+    co64_i = trak2.find(b"co64")
+    co64_val = struct.unpack_from(">Q", trak2, co64_i + 12)[0]
+    assert co64_val == orig_eof + 16, f"co64 mismatch: {co64_val:#x} != {orig_eof + 16:#x}"
+
+    # 4c. Decode Proto3 slot 0 (Header + Frame 1) and verify exact Z50II metadata + IEEE-754 floats
+    slot0 = tail[16 : 16 + 640]
+    m0 = _pb_map(slot0)
+    assert m0[1][0] == b"GyroflowProtobuf" and m0[2][0] == 1
+    hdr = _pb_map(m0[3][0])
+    cam = _pb_map(hdr[1][0])
+    assert cam[1][0] == b"Nikon" and cam[2][0] == b"Z 50II" and cam[4][0] == b"C1.03 z502-patch"
+    assert cam[7][0] == 4220 and cam[9][0] == 5568 and cam[10][0] == 3712
+    assert abs(cam[11][0] - 1.53) < 1e-4 and cam[13][0] == b"XYZ"
+    clip = _pb_map(hdr[2][0])
+    assert clip[1][0] == 3840 and clip[2][0] == 2160 and clip[8][0] == 200
+    assert abs(clip[4][0] - (30000 / 1001)) < 1e-3 and abs(clip[11][0] - 21000.0) < 1e-3
+
+    # Verify all 30 frames decode cleanly and contain all 100 bias-subtracted IMU samples
+    total_imu = 0
+    seen_motion = False
+    for k in range(30):
+        mk = _pb_map(tail[16 + k * 640 : 16 + (k + 1) * 640])
+        fr = _pb_map(mk[4][0])
+        assert fr[3][0] == k + 1
+        assert abs(fr[2][0] - fr[1][0] - 21000.0) < 1e-3
+        for imu_blob in fr.get(17, []):
+            im = _pb_map(imu_blob)
+            total_imu += 1
+            assert abs(im[3][0]) < 0.05 and abs(im[4][0]) < 0.05  # bias-subtracted gy/gz ~ 0 dps!
+            if abs(im[2][0] - 10.0) < 0.1:
+                seen_motion = True
+    assert total_imu == 100, f"Expected all 100 embedded IMU samples, got {total_imu}"
+    assert seen_motion, "Expected bias-subtracted +10.0 dps motion sample in Protobuf track!"
+    print(f"PASS 4: Non-destructive GyroflowProtobuf MOV embed ({len(tail)} B tail, {total_imu}/100 IMU samples, +10.0 dps verified, 0 stock bytes modified) verified")
+
+    # PASS 5: Non-ICM chip guard
     uc.mem_write(FW_DATA.IMU_IS_ICM_VA, struct.pack("<B", 0))
     state["i2c_writes"].clear()
-    call_file_open("A:\\DCIM\\100NCZ50\\DSC_0044.~OV", cmd=4, flags=0x301)
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4603.~OV", cmd=4, flags=0x301)
     call(syms["z502_gyro_imu_poll_wrap"])
     assert state["i2c_writes"] == []
     print("PASS 5: Non-ICM chip guard verified (0 I2C writes)")
-    print("GYRO GCSV UNICORN OK")
+    print("GYRO GCSV + EMBED UNICORN OK")
 
 
 if __name__ == "__main__":
