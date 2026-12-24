@@ -1,0 +1,46 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.4.0-c103)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Publish Release with prebuilt .zplugin assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          DIR="releases/${TAG}"
+          if [ ! -d "$DIR" ]; then
+            echo "Release directory '$DIR' not found." >&2
+            exit 1
+          fi
+          NOTES_ARGS=()
+          if [ -f "$DIR/RELEASE-README.md" ]; then
+            NOTES_ARGS+=(--notes-file "$DIR/RELEASE-README.md")
+          else
+            NOTES_ARGS+=(--generate-notes)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DIR"/*.zplugin "$DIR"/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" "$DIR"/*.zplugin "$DIR"/SHA256SUMS.txt \
+              --title "$TAG" \
+              "${NOTES_ARGS[@]}"
+          fi
