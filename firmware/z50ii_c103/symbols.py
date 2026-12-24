@@ -257,6 +257,10 @@ class FW_FUNCS:
     OS_MTX_LOCK = 0x40D3139C          # (u32 *handle) -> 1 on success (blocking)
     OS_MTX_TIMEDLOCK = 0x40D313C0     # (u32 *handle, tmo) -> 1 on success; tmo 0 = poll (cbz w1 @0x401803cc)
     OS_SLEEP_MS = 0x40D32374          # (u32 ms) (snor-investigation: 0x40d32374(10) poll loop)
+    MUX_MEMCPY = 0x40CE61F8           # MP4/MOV muxer memcpy(dst, src, len)
+    POSTURE_GET_VEC = 0x40C8BFA0      # void (u32 vec[3]): live gravity/posture vector
+    POSTURE_GET_ID = 0x40C8BC4C       # u32 (void): live camera posture id
+    POSTURE_TO_ORIENT = 0x40E9C0C4    # u32 (u32 id, const u32 vec[3]) -> 0=0°,1=270°,2=90°
     FILE_OPEN = 0x402E2C60
     FILE_READ = 0x402E2D60
     FILE_CLOSE = 0x402E2CC0
@@ -381,6 +385,8 @@ class FW_HOOKS:
         (0x40424594, 0x4041F6C4),
         (0x40424740, 0x4041F6C4),
     )
+    # MP4/MOV video track (Track 1) tkhd 36-byte transformation matrix copy
+    VIDEO_TKHD_MATRIX_SITE = (0x40CF1E7C, 0x40CE61F8)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

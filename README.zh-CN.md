@@ -18,17 +18,19 @@
 | **C15 / C30 14-bit RAW 预拍摄 + 预拍时长扩展 (`V1.2`)**（`raw_precapture`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 两项原生开关：**`Pre-Release RAW`**（`ON (C15/C30 NEF)` 输出 15/30 fps 14-bit TicoRAW HE `.NEF`，含完整机内放大预览与 ACR 原生直开；`OFF` 即时恢复原厂 JPEG）+ **`Pre-Release Burst`**（`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`，C60/C120 原厂透传），持久化至 `0x0F0B` & `0x0F20` | **A2 V1.1 核心已真机验证；V1.2 扩展时长与合体包已通过 Unicorn 仿真（待实机压测复核）** |
 | **平滑电量百分比 / 电压 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模原电池位替换为 EMA + 迟滞平滑 **`Percent (%)`**（`85%`、`100%`）或实时 **`Voltage (V)`**（`7.8V`），保留深浅背景/暖光配色与 `<6.5V` 红字低电告警；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **上游 v18 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
 | **EXPEED 7 AI 对焦模型热切换**（`ai_models`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `AF/MF 侦测对象选项` 下方） | 两项双语菜单：**`鸟类检测模型`**（`原厂` / `优化 V4` / `优化 V3` / `优化 V2` / `优化 V3 CAL`）+ **`其他检测模型`**（`原厂` / `全部优化` / `仅动物` / `仅飞机` / `人物 + 车辆`）。从用户自行放置的 SD 卡 `A:\AI_MODELS\`（或根目录 `A:\`）读取 `Z8M1`/原始 `PCNNP` 权重，经 CRC32 白名单 + 命令头校验 + `MTX_IPUSVC` 互斥锁在线热替换，随时一键切回原厂只读 ROM，持久化至 `0x0F20`（零绑定第三方权重） | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
+| **视频竖拍记录方向**（`video_orient`） | `视频录制菜单 (0x105 -> 0x114)`（紧跟 `帧尺寸/帧速率` 下方） | 双语菜单 **`视频记录方向`**（`关闭 (原厂横屏)` / `自动 (跟随重力)` / `竖拍 90° (手柄朝下)` / `竖拍 270° (手柄朝上)` / `倒置 180°`）。挂接 MP4/MOV 视频轨 `tkhd` 36 字节旋转矩阵（`0x40CF1E7C`），自动档复用原厂重力姿态三连读（`0x40C8BFA0 -> 0x40C8BC4C -> 0x40E9C0C4`），零转码、零画质损失，手机/剪映/PR/小红书/抖音原生竖屏直出 | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
 
 ---
 
-## 预编译发布包（最新版：`v1.3.0-c103`）
+## 预编译发布包（最新版：`v1.4.0-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)（最新版 — 新增 EXPEED 7 AI 对焦模型菜单热切换）**：
-  - `Z50II-C103-combo.zplugin`（`88,236 B`）：全功能四合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型热切换**）+ 自动中英双语原生菜单（共 8 项）。
-  - `Z50II-C103-ai_models.zplugin`（`22,244 B`）：独立 EXPEED 7 AI 对焦模型热切换版（仅含照片菜单 `鸟类检测模型` + `其他检测模型` + `0x2EB` 版本标识）。
-  - `Z50II-C103-shutter_sound.zplugin`（`49,801 B`）：独立自定义快门声 Pro 汉化版。
+- **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)（最新版 — 新增视频竖拍记录方向 `tkhd` 旋转元数据）**：
+  - `Z50II-C103-combo.zplugin`（`95,342 B`）：全功能五合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型热切换** + **视频竖拍记录方向**）+ 自动中英双语原生菜单（共 9 项）。
+  - `Z50II-C103-video_orient.zplugin`（`13,927 B`）：独立视频竖拍记录方向版（仅含视频菜单 `视频记录方向` + `0x2EB` 版本标识）。
+  - `Z50II-C103-ai_models.zplugin`（`22,244 B`）：独立 EXPEED 7 AI 对焦模型热切换版。
+- **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)**：四合一合体包（新增 EXPEED 7 AI 对焦模型热切换，`Z50II-C103-combo.zplugin` `88,236 B`）。
 - **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)**：原生菜单自动汉化版（`Z50II-C103-combo.zplugin` `76,340 B` + `Z50II-C103-shutter_sound.zplugin` `49,801 B`）。
 - **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**：256 KiB 代码洞扩容 + `Word2 (0x0F20)` 持久化 + V1.2 `Pre-Release Burst` 预拍时长三档开关（英文菜单，`Z50II-C103-combo.zplugin` `74,892 B`）。
 - **[`releases/v1.0.0-c103/`](releases/v1.0.0-c103/RELEASE-README.md)**：首发版本（`Z50II-C103-shutter_sound.zplugin` `48,297 B` 真机已验证 + `Z50II-C103-combo.zplugin` `70,508 B`）。

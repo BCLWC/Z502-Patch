@@ -16,6 +16,7 @@ from .core.persist_probe.feature import PersistProbeFeature
 from .display.battery_pct.feature import BatteryPctFeature
 from .photo.raw_precapture.feature import RawPrecaptureFeature
 from .ui.fwver.feature import FwVerFeature
+from .video.video_orient.feature import VideoOrientFeature
 
 ALL_FEATURES: tuple[type[Feature], ...] = (
     GateFeature,
@@ -25,6 +26,7 @@ ALL_FEATURES: tuple[type[Feature], ...] = (
     RawPrecaptureFeature,
     BatteryPctFeature,
     AiModelsFeature,
+    VideoOrientFeature,
     PersistProbeFeature,
     OfficialMapProbeFeature,
 )
@@ -39,7 +41,8 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "raw_precapture": ("gate", "fwver", "raw_precapture"),  # static C15/C30 14-bit RAW pre-capture + native Photo menu (0x01A->0x0BC) + 0x2EB badge
     "battery_pct": ("gate", "fwver", "battery_pct"),  # smooth Battery %/V HUD + native Setup menu (0x297->0x2D5) + 0x2EB badge
     "ai_models": ("gate", "fwver", "ai_models"),  # SD-card EXPEED 7 AI model hot-switch + native Photo menu (0x01A) + 0x2EB badge
-    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"),  # unified build: Photo (RAW pre-capture + AI models) + Setup (Battery HUD + Shutter Sound Pro) + 0x2EB badge
+    "video_orient": ("gate", "fwver", "video_orient"),  # Vertical/rotated MP4/MOV tkhd display matrix + native Video menu (0x105) + 0x2EB badge
+    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient"),  # unified 5-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge
     "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
     "full": ("gate", "loader"),  # placeholder until concrete features are ported
     "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader

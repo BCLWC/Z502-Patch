@@ -216,13 +216,15 @@ def main() -> int:
         assert not data_secs, f"payload must be pure RO, got {data_secs}"
         assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
-        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"]
-        assert len(manifest["hooks"]) == 19  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct direct_bl
-        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 17
+        assert manifest["features"] == [
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient",
+        ]
+        assert len(manifest["hooks"]) == 20  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct + 1 video_orient
+        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 18
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other",
+            "ai_bird", "ai_other", "video_orient",
         ]
         assert manifest["menu_items"][3]["target"] == "photo"
         assert manifest["menu_items"][4]["target"] == "photo"

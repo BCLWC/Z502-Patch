@@ -36,7 +36,9 @@
  *   bits 2..4   Z502_PERSIST_W2_AI_BIRD       Bird AF model (0=Stock, 1=V4, 2=V3, 3=V2, 4=V3 Cal)
  *   bits 5..7   Z502_PERSIST_W2_AI_OTHER      Other AF models preset (0=Stock, 1=All, 2=Animal,
  *                                             3=Airplane, 4=People+Vehicle)
- *   bits 8..12  reserved (keep zero until explicitly allocated)
+ *   bits 8..10  Z502_PERSIST_W2_VIDEO_ORIENT  Video recording orientation (0=Off, 1=Auto,
+ *                                             2=90 CW, 3=270 CCW, 4=180)
+ *   bits 11..12 reserved (keep zero until explicitly allocated)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
@@ -66,6 +68,8 @@
 #define Z502_PERSIST_W2_AI_BIRD_MASK       0x7u
 #define Z502_PERSIST_W2_AI_OTHER_SHIFT     5u
 #define Z502_PERSIST_W2_AI_OTHER_MASK      0x7u
+#define Z502_PERSIST_W2_VIDEO_ORIENT_SHIFT 8u
+#define Z502_PERSIST_W2_VIDEO_ORIENT_MASK  0x7u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);

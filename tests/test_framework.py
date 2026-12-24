@@ -62,6 +62,10 @@ def test_target_consistency() -> None:
         ("FW_FN_OS_MTX_LOCK", "OS_MTX_LOCK"),
         ("FW_FN_OS_MTX_TIMEDLOCK", "OS_MTX_TIMEDLOCK"),
         ("FW_FN_OS_SLEEP_MS", "OS_SLEEP_MS"),
+        ("FW_FN_MUX_MEMCPY", "MUX_MEMCPY"),
+        ("FW_FN_POSTURE_GET_VEC", "POSTURE_GET_VEC"),
+        ("FW_FN_POSTURE_GET_ID", "POSTURE_GET_ID"),
+        ("FW_FN_POSTURE_TO_ORIENT", "POSTURE_TO_ORIENT"),
     ):
         assert int(defs[c_name].rstrip("ULL"), 16) == getattr(sym.FW_FUNCS, py_name)
     for c_name, py_name in (
@@ -211,14 +215,16 @@ def test_build_shutter_sound_preset() -> None:
         raise AssertionError("loader and shutter_sound must conflict")
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
-        assert manifest["features"] == ["gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"]
+        assert manifest["features"] == [
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient",
+        ]
         assert manifest["tick_fns"] == [
             "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick",
         ]
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other",
+            "ai_bird", "ai_other", "video_orient",
         ]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)

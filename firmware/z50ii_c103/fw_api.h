@@ -73,6 +73,10 @@
 #define FW_FN_OS_MTX_LOCK         0x40D3139CULL /* (u32 *handle) -> 1 on success (blocking) */
 #define FW_FN_OS_MTX_TIMEDLOCK    0x40D313C0ULL /* (u32 *handle, int tmo) -> 1 on success; tmo 0 = poll */
 #define FW_FN_OS_SLEEP_MS         0x40D32374ULL /* (u32 ms) */
+#define FW_FN_MUX_MEMCPY          0x40CE61F8ULL /* MP4/MOV muxer memcpy(dst, src, len) */
+#define FW_FN_POSTURE_GET_VEC     0x40C8BFA0ULL /* void (u32 vec[3]): live gravity/posture vector */
+#define FW_FN_POSTURE_GET_ID      0x40C8BC4CULL /* u32 (void): live camera posture id */
+#define FW_FN_POSTURE_TO_ORIENT   0x40E9C0C4ULL /* u32 (u32 id, const u32 vec[3]) -> 0=0°,1=270°,2=90° */
 #define FW_FN_FILE_OPEN           0x402E2C60ULL
 #define FW_FN_FILE_READ           0x402E2D60ULL
 #define FW_FN_FILE_CLOSE          0x402E2CC0ULL
