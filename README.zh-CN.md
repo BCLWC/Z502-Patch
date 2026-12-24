@@ -22,14 +22,15 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.4.0-c103`）
+## 预编译发布包（最新版：`v1.4.1-c103`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)（最新版 — 新增视频竖拍记录方向 `tkhd` 旋转元数据）**：
-  - `Z50II-C103-combo.zplugin`（`95,342 B`）：全功能五合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型热切换** + **视频竖拍记录方向**）+ 自动中英双语原生菜单（共 9 项）。
-  - `Z50II-C103-video_orient.zplugin`（`13,927 B`）：独立视频竖拍记录方向版（仅含视频菜单 `视频记录方向` + `0x2EB` 版本标识）。
-  - `Z50II-C103-ai_models.zplugin`（`22,244 B`）：独立 EXPEED 7 AI 对焦模型热切换版。
+- **[`releases/v1.4.1-c103/`](releases/v1.4.1-c103/RELEASE-README.md)（最新版 — 真机热修：修复 AI 模型池上限回退 + 动态 SD 探测 + 全机中文字库 0 缺字）**：
+  - `Z50II-C103-combo.zplugin`（`97,726 B`）：全功能五合一合体包（**自定义快门声 Pro** + **C15/C30 预拍摄 RAW & 预拍时长扩展** + **平滑电量 %/V 显示** + **EXPEED 7 AI 对焦模型动态热切换** + **视频竖拍记录方向**）+ 100% 原厂字库中英双语菜单（共 9 项）。
+  - `Z50II-C103-ai_models.zplugin`（`24,924 B`）：独立 EXPEED 7 AI 对焦模型动态热切换版。
+  - `Z50II-C103-video_orient.zplugin`（`13,927 B`）：独立视频竖拍记录方向版。
+- **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)**：首发五合一合体包（新增视频竖拍记录方向）。
 - **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)**：四合一合体包（新增 EXPEED 7 AI 对焦模型热切换，`Z50II-C103-combo.zplugin` `88,236 B`）。
 - **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)**：原生菜单自动汉化版（`Z50II-C103-combo.zplugin` `76,340 B` + `Z50II-C103-shutter_sound.zplugin` `49,801 B`）。
 - **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**：256 KiB 代码洞扩容 + `Word2 (0x0F20)` 持久化 + V1.2 `Pre-Release Burst` 预拍时长三档开关（英文菜单，`Z50II-C103-combo.zplugin` `74,892 B`）。

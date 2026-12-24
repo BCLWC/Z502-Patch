@@ -22,14 +22,15 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.4.0-c103`)
+## Prebuilt Releases (Latest: `v1.4.1-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md) (Latest — Vertical / Rotated Video Recording Orientation)**:
-  - `Z50II-C103-combo.zplugin` (`95,342 B`): Full 5-in-1 (**Shutter Sound Pro** + **C15/C30 Pre-Release RAW & V1.2 Burst** + **Smooth Battery %/V HUD** + **EXPEED 7 AI AF Model Hot-Switch** + **Video Recording Orientation**) + automatic Simplified Chinese/English menus (9 native items across Photo, Video, Setup & Camera Sounds).
-  - `Z50II-C103-video_orient.zplugin` (`13,927 B`): Standalone Video Recording Orientation (`Video Orientation` in Video Recording Menu + `0x2EB` badge).
-  - `Z50II-C103-ai_models.zplugin` (`22,244 B`): Standalone EXPEED 7 AI AF Model Hot-Switch.
+- **[`releases/v1.4.1-c103/`](releases/v1.4.1-c103/RELEASE-README.md) (Latest — On-Camera Hotfix: IPU Pool Bound `0x134C000` + Dynamic SD AI Model Probing + Zero Missing ZH_CN Glyphs)**:
+  - `Z50II-C103-combo.zplugin` (`97,726 B`): Full 5-in-1 (**Shutter Sound Pro** + **C15/C30 Pre-Release RAW & V1.2 Burst** + **Smooth Battery %/V HUD** + **Dynamic EXPEED 7 AI AF Model Hot-Switch** + **Video Recording Orientation**) + 100% stock-font-verified Simplified Chinese/English menus (9 native items).
+  - `Z50II-C103-ai_models.zplugin` (`24,924 B`): Standalone Dynamic EXPEED 7 AI AF Model Hot-Switch.
+  - `Z50II-C103-video_orient.zplugin` (`13,927 B`): Standalone Video Recording Orientation.
+- **[`releases/v1.4.0-c103/`](releases/v1.4.0-c103/RELEASE-README.md)**: Initial 5-in-1 with Vertical / Rotated Video Recording Orientation.
 - **[`releases/v1.3.0-c103/`](releases/v1.3.0-c103/RELEASE-README.md)**: Full 4-in-1 with EXPEED 7 AI AF Model Live Hot-Switch (`Z50II-C103-combo.zplugin` `88,236 B`).
 - **[`releases/v1.2.0-c103/`](releases/v1.2.0-c103/RELEASE-README.md)**: Bilingual Simplified Chinese / English Native Menus (`Z50II-C103-combo.zplugin` `76,340 B` + `Z50II-C103-shutter_sound.zplugin` `49,801 B`).
 - **[`releases/v1.1.0-c103/`](releases/v1.1.0-c103/RELEASE-README.md)**: 256 KiB cave + `Word2 (0x0F20)` persistence + V1.2 `Pre-Release Burst` (`Stock / 2x / Max`), English menus (`Z50II-C103-combo.zplugin`, `74,892 B`).

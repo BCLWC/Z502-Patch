@@ -1,0 +1,3 @@
+c90f79be584549b69f16f2cb3a42df12574ff642d77817c25f6dbccfd15a1026  Z50II-C103-ai_models.zplugin
+a12c3974ba018b13ec468a59bfc8d93a0ecfab0e0421cafecac2f0f085e9424b  Z50II-C103-combo.zplugin
+aa9893ee8a7b9fb6c4ec8bca43ac75e3b835d317cf290c0381d06a2024379c84  Z50II-C103-video_orient.zplugin

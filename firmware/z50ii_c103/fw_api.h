@@ -59,7 +59,7 @@
 #define FW_IPU_DESC_PTR_VA        0x0A02F9B938ULL /* u64 desc = pool + 0x7E0000 (getter 0x40c9b870) */
 #define FW_IPU_LOAD_CNT_VA        0x0A02F9B940ULL /* u32 models loaded (loader 0x40c9ae5c caps at 15) */
 #define FW_IPU_MTX_SVC_VA         0x0A02F98B88ULL /* u32 handle of "MTX_IPUSVC" (created 0x40c99aa8) */
-#define FW_IPU_POOL_BYTES         0x01220000u     /* 0x40c9a7a8 / getter 0x40c9ac80 */
+#define FW_IPU_POOL_BYTES         0x0134C000u     /* desc+0x98 layout_end = 0xAEC000 + 0x860000 (0x40c9b4cc) */
 #define FW_IPU_POOL_LO            0x0A00000000ULL
 #define FW_IPU_POOL_HI            0x0A20000000ULL
 #define FW_IPU_MIN_LOAD_COUNT     15u

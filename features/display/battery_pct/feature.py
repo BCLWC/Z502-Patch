@@ -82,7 +82,7 @@ class BatteryPctFeature(Feature):
                 title="Battery HUD",
                 title_zh="电量显示",
                 options=("Percent (%)", "Voltage (V)"),
-                options_zh=("百分比 (%)", "电压 (V)"),
+                options_zh=("电量 (%)", "电压 (V)"),
                 short_options=("%", "V"),
                 short_options_zh=("%", "V"),
                 get_fn="z502_battery_pct_menu_get",

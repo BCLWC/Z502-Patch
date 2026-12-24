@@ -39,7 +39,7 @@ IPU_POOL_BASE_PTR_VA = 0x0A02F9B8B8
 IPU_DESC_PTR_VA = 0x0A02F9B938
 IPU_LOAD_CNT_VA = 0x0A02F9B940
 IPU_MTX_SVC_VA = 0x0A02F98B88
-IPU_POOL_BYTES = 0x01220000
+IPU_POOL_BYTES = 0x0134C000
 
 FN_HEAP_ALLOC = 0x40D31130
 FN_HEAP_FREE = 0x40D31170
@@ -50,11 +50,12 @@ FN_DCACHE_CLEAN = 0x40D306F0
 FN_OS_MTX_UNLOCK = 0x40D31388
 FN_OS_MTX_TIMEDLOCK = 0x40D313C0
 FN_OS_SLEEP_MS = 0x40D32374
+FN_UI_LANGUAGE = 0x40336F60
 
 MOCK_POOL_VA = 0x0A00200000
 MOCK_DESC_VA = MOCK_POOL_VA + 0x7E0000
 MOCK_ENT_TBL_VA = MOCK_DESC_VA + 0x9D0
-MOCK_PCNNP_OFF = 0x800000
+MOCK_PCNNP_OFF = 0xAEC000  # exact Z50II C1.03 stock offset -> layout_end = 0x134C000!
 MOCK_HEAP_BASE = 0x61000000
 
 # Stock ROM specs (matching ai_models.c & byte-verified Z50II C1.03 EG)
@@ -127,7 +128,7 @@ def _make_uc(elf_bytes: bytes, stock_eg: bytes):
         uc.mem_write(va, data)
 
     # Map stub pages for firmware APIs + STOP
-    for base in (0x402E2000, 0x40D30000, 0x40D31000, 0x40D32000, STOP):
+    for base in (0x402E2000, 0x40336000, 0x40D30000, 0x40D31000, 0x40D32000, STOP):
         uc.mem_map(base, 0x1000)
         uc.mem_write(base, b"\xC0\x03\x5F\xD6" * 0x400)
 
@@ -251,13 +252,15 @@ def _make_uc(elf_bytes: bytes, stock_eg: bytes):
             env["mtx_unlocks"] += 1
         elif addr == FN_OS_SLEEP_MS:
             env["sleeps"] += 1
+        elif addr == FN_UI_LANGUAGE:
+            u.reg_write(UC_ARM64_REG_X0, 8)  # ZH_CN
         else:
             return
         u.reg_write(UC_ARM64_REG_PC, u.reg_read(UC_ARM64_REG_LR))
 
     for fn_va in (
         FN_HEAP_ALLOC, FN_HEAP_FREE, FN_FILE_OPEN, FN_FILE_READ, FN_FILE_CLOSE,
-        FN_DCACHE_CLEAN, FN_OS_MTX_UNLOCK, FN_OS_MTX_TIMEDLOCK, FN_OS_SLEEP_MS,
+        FN_DCACHE_CLEAN, FN_OS_MTX_UNLOCK, FN_OS_MTX_TIMEDLOCK, FN_OS_SLEEP_MS, FN_UI_LANGUAGE,
     ):
         uc.hook_add(UC_HOOK_CODE, on_code, begin=fn_va, end=fn_va + 4)
 
@@ -318,9 +321,24 @@ def main() -> int:
         animal_pay = _forge_crc32(a_cmd + bytes((i * 29 + 3) & 0xFF for i in range(a_plen - 20)), 0xEE2F6617)
         animal_raw_pcnnp = _make_pcnnp_hdr(a_hoff, a_plen) + animal_pay
 
-        # PASS 1: Fail-closed when load_cnt < 15 or pool_base invalid
+        # PASS 1: Empty SD card -> dynamic menu shows ONLY "默认" (count == 1);
+        #         also verify fail-closed when load_cnt < 15 or pool_base invalid
+        call(syms["z502_ai_bird_menu_open"])
+        assert call(syms["z502_ai_bird_menu_count"]) == 1
+        call(syms["z502_ai_other_menu_open"])
+        assert call(syms["z502_ai_other_menu_count"]) == 1
+
+        # Add Bird V4 + Animal 740 on SD -> dynamic menu shows ONLY available models (count == 2 each!)
+        env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bird_v4_z8m1
+        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
+        call(syms["z502_ai_bird_menu_open"])
+        assert call(syms["z502_ai_bird_menu_count"]) == 2
+        call(syms["z502_ai_other_menu_open"])
+        assert call(syms["z502_ai_other_menu_count"]) == 2
+
         uc.mem_write(IPU_LOAD_CNT_VA, struct.pack("<I", 10))
-        call(syms["z502_ai_bird_menu_pick"], 1)  # V4
+        call(syms["z502_ai_bird_menu_pick"], 1)  # UI idx 1 -> V4
+        env["opens"].clear()
         call(syms["z502_ai_models_tick"])
         assert env["opens"] == [] and env["mtx_locks"] == 0
 
@@ -329,16 +347,16 @@ def main() -> int:
         uc.mem_write(IPU_POOL_BASE_PTR_VA, struct.pack("<Q", 0x0A00200123))  # unaligned
         call(syms["z502_ai_models_tick"])
         st = struct.unpack("<I", uc.mem_read(AI_STATE_VA, 4))[0]
-        assert ((st >> 16) & 0xF) == 2  # Z502_AI_ERR_POOL_RANGE
+        assert ((st >> 18) & 0xF) == 2  # Z502_AI_ERR_POOL_RANGE
         assert call(syms["z502_ai_bird_menu_get"]) == 0  # reverted live pick to Stock!
         uc.mem_write(IPU_POOL_BASE_PTR_VA, struct.pack("<Q", MOCK_POOL_VA))
-        print("PASS 1: fail-closed load_cnt < 15 & bad pool_base rejection OK")
+        print("PASS 1: empty-SD count=1, dynamic count=2, fail-closed load_cnt/pool_base OK")
 
         # PASS 2: Live hot-switch Bird V4 (Z8M1 in A:\AI_MODELS\) + Animal 740 (raw PCNNP in A:\)
-        env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bird_v4_z8m1
-        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
-        call(syms["z502_ai_bird_menu_pick"], 1)   # Bird -> V4
-        call(syms["z502_ai_other_menu_pick"], 2)  # Other -> Animal only
+        call(syms["z502_ai_bird_menu_open"])
+        call(syms["z502_ai_other_menu_open"])
+        call(syms["z502_ai_bird_menu_pick"], 1)   # UI idx 1 -> Bird V4
+        call(syms["z502_ai_other_menu_pick"], 1)  # UI idx 1 -> Animal only (only 740 present!)
         for _ in range(6):
             call(syms["z502_ai_models_tick"])
 
@@ -356,12 +374,9 @@ def main() -> int:
         assert len(env["opens"]) == opens_before
         print("PASS 2: Bird V4 (Z8M1) + Animal 740 (raw PCNNP fallback) live swap, mutex, DCACHE, zero-poll OK")
 
-        # PASS 3: Missing file / bad CRC / cmd-head mismatch revert live pick & keep pool safe;
+        # PASS 3: Corrupt CRC / missing file revert live pick & keep pool safe;
         #         explicit Stock pick restores immutable ROM payload with zero SD opens
-        call(syms["z502_ai_bird_menu_pick"], 2)  # V3 (missing!)
-        call(syms["z502_ai_models_tick"])
-        assert call(syms["z502_ai_bird_menu_get"]) == 0  # auto-reverted to Stock
-        # Next tick restores Bird back to Stock ROM!
+        call(syms["z502_ai_bird_menu_pick"], 0)  # Stock
         opens_before = len(env["opens"])
         call(syms["z502_ai_models_tick"])
         assert len(env["opens"]) == opens_before
@@ -372,18 +387,21 @@ def main() -> int:
         bad_z8m1 = bytearray(bird_v4_z8m1)
         bad_z8m1[0x80] ^= 0xFF
         env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bytes(bad_z8m1)
+        call(syms["z502_ai_bird_menu_open"])
         call(syms["z502_ai_bird_menu_pick"], 1)
         call(syms["z502_ai_models_tick"])
         assert call(syms["z502_ai_bird_menu_get"]) == 0
         assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == stock_bird_pay
         # Restore valid V4 file
         env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bird_v4_z8m1
-        print("PASS 3: missing/corrupt file fail-closed + Stock ROM rollback OK")
+        print("PASS 3: corrupt file fail-closed + Stock ROM rollback OK")
 
         # PASS 4: Warm-boot auto-apply from Word2 (preserving raw_precap_burst bits 0..1) + mutex busy retry
         call(syms["z502_persist_set_field_w2"], 0, 0x3, 2)  # raw_precap_burst = Max (2)
+        call(syms["z502_ai_bird_menu_open"])
+        call(syms["z502_ai_other_menu_open"])
         call(syms["z502_ai_bird_menu_pick"], 1)             # Bird = V4
-        call(syms["z502_ai_other_menu_pick"], 2)            # Other = Animal
+        call(syms["z502_ai_other_menu_pick"], 1)            # Other = Animal
         # Simulate cold/warm boot: clear AI state word + restore stock ROM into pool
         uc.mem_write(AI_STATE_VA, struct.pack("<I", 0))
         uc.mem_write(bird_slot_va + b_hoff, stock_bird_pay)

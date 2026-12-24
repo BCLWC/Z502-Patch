@@ -48,20 +48,23 @@ enum {
 };
 
 /* u32 sync word at FW_AI_MODELS_STATE_VA (boot/resume-cleared by stock TEXT_INIT):
- *   bits  0.. 4  synced  : slot matches the persisted selection (no work)
- *   bits  8..12  live    : user just picked from menu -> revert selection on failure
- *   bits 16..19  last error (Z502_AI_ERR_*)
- *   bits 20..23  last slot touched
- *   bits 24..27  busy retry counter
+ *   bits  0.. 4  synced      : slot matches the persisted selection (no work)
+ *   bits  5.. 9  live        : user just picked from menu -> revert selection on failure
+ *   bits 10..13  bird_avail  : SD presence bitmask for Bird V4/V3/V2/V3_CAL (probed on menu open)
+ *   bits 14..17  other_avail : SD presence bitmask for Animal/Airplane/People/Vehicle
+ *   bits 18..21  last error  (Z502_AI_ERR_*)
+ *   bits 22..25  busy retry counter
+ *   bits 26..27  reserved
  *   bits 28..31  magic 0xA
  */
 #define Z502_AI_ST_MAGIC        0xA0000000u
 #define Z502_AI_ST_MAGIC_MASK   0xF0000000u
 #define Z502_AI_ST_SYNC_SHIFT   0u
-#define Z502_AI_ST_LIVE_SHIFT   8u
-#define Z502_AI_ST_ERR_SHIFT    16u
-#define Z502_AI_ST_SLOT_SHIFT   20u
-#define Z502_AI_ST_RETRY_SHIFT  24u
+#define Z502_AI_ST_LIVE_SHIFT   5u
+#define Z502_AI_ST_BAVAIL_SHIFT 10u
+#define Z502_AI_ST_OAVAIL_SHIFT 14u
+#define Z502_AI_ST_ERR_SHIFT    18u
+#define Z502_AI_ST_RETRY_SHIFT  22u
 #define Z502_AI_ALL_SLOTS       0x1Fu
 #define Z502_AI_OTHER_SLOTS     0x1Eu
 #define Z502_AI_MAX_BUSY_RETRY  15u
@@ -73,11 +76,19 @@ enum {
 #define Z502_AI_LOCK_RETRIES    20u
 #define Z502_AI_LOCK_WAIT_MS    10u
 
-void     z502_ai_models_tick(void);
-uint32_t z502_ai_bird_menu_get(void);
-void     z502_ai_bird_menu_pick(uint32_t idx);
-uint32_t z502_ai_other_menu_get(void);
-void     z502_ai_other_menu_pick(uint32_t idx);
-uint32_t z502_ai_crc32(const void *data, uint32_t len);
+void        z502_ai_models_tick(void);
+void        z502_ai_bird_menu_open(void);
+uint32_t    z502_ai_bird_menu_count(void);
+const char *z502_ai_bird_menu_option_label(uint32_t ui_idx);
+const char *z502_ai_bird_menu_short(uint32_t ui_idx);
+uint32_t    z502_ai_bird_menu_get(void);
+void        z502_ai_bird_menu_pick(uint32_t ui_idx);
+void        z502_ai_other_menu_open(void);
+uint32_t    z502_ai_other_menu_count(void);
+const char *z502_ai_other_menu_option_label(uint32_t ui_idx);
+const char *z502_ai_other_menu_short(uint32_t ui_idx);
+uint32_t    z502_ai_other_menu_get(void);
+void        z502_ai_other_menu_pick(uint32_t ui_idx);
+uint32_t    z502_ai_crc32(const void *data, uint32_t len);
 
 #endif /* Z502_AI_MODELS_H */

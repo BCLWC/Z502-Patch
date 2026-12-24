@@ -88,7 +88,7 @@ class FW_DATA:
     IPU_DESC_PTR_VA = 0x0A02F9B938      # u64 desc = pool + 0x7E0000 (getter 0x40c9b870)
     IPU_LOAD_CNT_VA = 0x0A02F9B940      # u32 loaded-model counter (0x40c9ae5c, done when > 14)
     IPU_MTX_SVC_VA = 0x0A02F98B88       # u32 handle of "MTX_IPUSVC" (0x428c0000, created at 0x40c99aa8)
-    IPU_POOL_BYTES = 0x01220000         # 0x40c9a7a8 / getter 0x40c9ac80
+    IPU_POOL_BYTES = 0x0134C000         # desc+0x98 layout_end = 0xAEC000 + 0x860000 (0x40c9b4cc)
     IPU_POOL_LO = 0x0A00000000
     IPU_POOL_HI = 0x0A20000000
     IPU_MIN_LOAD_COUNT = 15

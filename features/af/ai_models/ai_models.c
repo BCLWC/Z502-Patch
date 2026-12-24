@@ -21,6 +21,7 @@
 #include "ai_models.h"
 #include "z502_mem.h"
 #include "z502_persist.h"
+#include "z502_ui_api.h"
 
 typedef unsigned long (*ai_heap_alloc_fn)(unsigned int bytes, unsigned int pool);
 typedef void (*ai_heap_free_fn)(void *p);
@@ -479,8 +480,8 @@ void z502_ai_models_tick(void) {
     st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
     st &= ~((1u << slot) << Z502_AI_ST_LIVE_SHIFT);
     if (rc != Z502_AI_OK) {
-        st = (st & ~(0xFFu << Z502_AI_ST_ERR_SHIFT)) |
-             ((uint32_t)rc << Z502_AI_ST_ERR_SHIFT) | (slot << Z502_AI_ST_SLOT_SHIFT);
+        st = (st & ~(0xFu << Z502_AI_ST_ERR_SHIFT)) |
+             (((uint32_t)rc & 0xFu) << Z502_AI_ST_ERR_SHIFT);
         if ((live >> slot) & 1u) {
             /* User just picked a model that could not be applied: show "Stock"
              * again in the menu and roll the affected slots back to ROM. */
@@ -494,7 +495,7 @@ void z502_ai_models_tick(void) {
             }
         }
     } else {
-        st &= ~(0xFFu << Z502_AI_ST_ERR_SHIFT);
+        st &= ~(0xFu << Z502_AI_ST_ERR_SHIFT);
     }
     *ai_state() = st;
 }
@@ -507,22 +508,212 @@ static void mark_dirty(uint32_t mask) {
     *ai_state() = st;
 }
 
-uint32_t z502_ai_bird_menu_get(void) {
-    return bird_sel();
+/* ---- Dynamic SD presence probing (only show models actually on the card) ---- */
+
+static int ai_is_zh(void) {
+    return fw_ui_language() == FW_LANG_ZH;
 }
 
-void z502_ai_bird_menu_pick(uint32_t idx) {
-    uint32_t v = (idx < Z502_AI_BIRD_COUNT) ? idx : 0u;
+static int file_exists_on_sd(const char *name) {
+    int fd = open_model(name);
+    if (fd >= 0) {
+        (void)AI_FILE_CLOSE(fd);
+        return 1;
+    }
+    return 0;
+}
+
+static uint32_t bird_avail_mask(void) {
+    return (state_load() >> Z502_AI_ST_BAVAIL_SHIFT) & 0xFu;
+}
+
+static uint32_t other_avail_mask(void) {
+    return (state_load() >> Z502_AI_ST_OAVAIL_SHIFT) & 0xFu;
+}
+
+/* Map UI row index (0..N-1) <-> canonical Bird option (0=Stock, 1=V4..4=V3C) */
+static uint32_t bird_ui_to_canon(uint32_t ui_idx) {
+    if (ui_idx == 0u) return 0u;
+    uint32_t mask = bird_avail_mask();
+    uint32_t pos = 0u;
+    for (uint32_t i = 0u; i < 4u; i++) {
+        if ((mask >> i) & 1u) {
+            pos++;
+            if (pos == ui_idx) return i + 1u;
+        }
+    }
+    return 0u;
+}
+
+static uint32_t bird_canon_to_ui(uint32_t canon) {
+    if (canon == 0u || canon >= Z502_AI_BIRD_COUNT) return 0u;
+    uint32_t mask = bird_avail_mask();
+    uint32_t pos = 0u;
+    for (uint32_t i = 0u; i < 4u; i++) {
+        if ((mask >> i) & 1u) {
+            pos++;
+            if (i + 1u == canon) return pos;
+        }
+    }
+    return 0u;
+}
+
+/* Other preset availability:
+ *   1 (All)            needs all 4 files (mask == 0xF)
+ *   2 (Animal)         needs bit 0 (740)
+ *   3 (Airplane)       needs bit 1 (754)
+ *   4 (People+Vehicle) needs bits 2 & 3 (700 & 750) */
+static int other_canon_avail(uint32_t canon, uint32_t omask) {
+    if (canon == 1u) return (omask & 0xFu) == 0xFu;
+    if (canon == 2u) return (omask & 0x1u) != 0u;
+    if (canon == 3u) return (omask & 0x2u) != 0u;
+    if (canon == 4u) return (omask & 0xCu) == 0xCu;
+    return 0;
+}
+
+static uint32_t other_ui_to_canon(uint32_t ui_idx) {
+    if (ui_idx == 0u) return 0u;
+    uint32_t omask = other_avail_mask();
+    uint32_t pos = 0u;
+    for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
+        if (other_canon_avail(c, omask)) {
+            pos++;
+            if (pos == ui_idx) return c;
+        }
+    }
+    return 0u;
+}
+
+static uint32_t other_canon_to_ui(uint32_t canon) {
+    if (canon == 0u || canon >= Z502_AI_OTHER_COUNT) return 0u;
+    uint32_t omask = other_avail_mask();
+    uint32_t pos = 0u;
+    for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
+        if (other_canon_avail(c, omask)) {
+            pos++;
+            if (c == canon) return pos;
+        }
+    }
+    return 0u;
+}
+
+void z502_ai_bird_menu_open(void) {
+    uint32_t mask = 0u;
+    for (uint32_t i = 0u; i < 4u; i++) {
+        if (file_exists_on_sd(k_bird[i].name)) {
+            mask |= (1u << i);
+        }
+    }
+    uint32_t st = state_load();
+    st = (st & ~(0xFu << Z502_AI_ST_BAVAIL_SHIFT)) | (mask << Z502_AI_ST_BAVAIL_SHIFT);
+    *ai_state() = st;
+}
+
+uint32_t z502_ai_bird_menu_count(void) {
+    uint32_t mask = bird_avail_mask();
+    uint32_t cnt = 1u;
+    for (uint32_t i = 0u; i < 4u; i++) {
+        cnt += (mask >> i) & 1u;
+    }
+    return cnt;
+}
+
+const char *z502_ai_bird_menu_option_label(uint32_t ui_idx) {
+    uint32_t c = bird_ui_to_canon(ui_idx);
+    if (ai_is_zh()) {
+        if (c == 1u) return "\xE4\xBC\x98\xE5\x8C\x96 V4";     /* 优化 V4 */
+        if (c == 2u) return "\xE4\xBC\x98\xE5\x8C\x96 V3";     /* 优化 V3 */
+        if (c == 3u) return "\xE4\xBC\x98\xE5\x8C\x96 V2";     /* 优化 V2 */
+        if (c == 4u) return "\xE4\xBC\x98\xE5\x8C\x96 V3 CAL"; /* 优化 V3 CAL */
+        return "\xE9\xBB\x98\xE8\xAE\xA4";                     /* 默认 */
+    }
+    if (c == 1u) return "Optimized V4";
+    if (c == 2u) return "Optimized V3";
+    if (c == 3u) return "Optimized V2";
+    if (c == 4u) return "Optimized V3 CAL";
+    return "Stock";
+}
+
+const char *z502_ai_bird_menu_short(uint32_t ui_idx) {
+    (void)ui_idx;
+    uint32_t c = bird_sel();
+    if (c == 1u) return "V4";
+    if (c == 2u) return "V3";
+    if (c == 3u) return "V2";
+    if (c == 4u) return "V3C";
+    return ai_is_zh() ? "\xE9\xBB\x98\xE8\xAE\xA4" : "Stock";
+}
+
+uint32_t z502_ai_bird_menu_get(void) {
+    return bird_canon_to_ui(bird_sel());
+}
+
+void z502_ai_bird_menu_pick(uint32_t ui_idx) {
+    uint32_t v = bird_ui_to_canon(ui_idx);
     z502_persist_set_field_w2(Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, v);
     mark_dirty(1u << Z502_AI_SLOT_BIRD);
 }
 
-uint32_t z502_ai_other_menu_get(void) {
-    return other_sel();
+void z502_ai_other_menu_open(void) {
+    uint32_t mask = 0u;
+    for (uint32_t i = 0u; i < 4u; i++) {
+        if (file_exists_on_sd(k_opt[i].name)) {
+            mask |= (1u << i);
+        }
+    }
+    uint32_t st = state_load();
+    st = (st & ~(0xFu << Z502_AI_ST_OAVAIL_SHIFT)) | (mask << Z502_AI_ST_OAVAIL_SHIFT);
+    *ai_state() = st;
 }
 
-void z502_ai_other_menu_pick(uint32_t idx) {
-    uint32_t v = (idx < Z502_AI_OTHER_COUNT) ? idx : 0u;
+uint32_t z502_ai_other_menu_count(void) {
+    uint32_t omask = other_avail_mask();
+    uint32_t cnt = 1u;
+    for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
+        if (other_canon_avail(c, omask)) cnt++;
+    }
+    return cnt;
+}
+
+const char *z502_ai_other_menu_option_label(uint32_t ui_idx) {
+    uint32_t c = other_ui_to_canon(ui_idx);
+    if (ai_is_zh()) {
+        if (c == 1u) return "\xE5\x85\xA8\xE9\x83\xA8\xE4\xBC\x98\xE5\x8C\x96"; /* 全部优化 */
+        if (c == 2u) return "\xE4\xBB\x85\xE5\x8A\xA8\xE7\x89\xA9";             /* 仅动物 */
+        if (c == 3u) return "\xE4\xBB\x85\xE9\xA3\x9E\xE6\x9C\xBA";             /* 仅飞机 */
+        if (c == 4u) return "\xE4\xBA\xBA\xE7\x89\xA9 + \xE4\xBA\xA4\xE9\x80\x9A\xE5\xB7\xA5\xE5\x85\xB7"; /* 人物 + 交通工具 */
+        return "\xE9\xBB\x98\xE8\xAE\xA4";                                      /* 默认 */
+    }
+    if (c == 1u) return "All optimized";
+    if (c == 2u) return "Animal only";
+    if (c == 3u) return "Airplane only";
+    if (c == 4u) return "People + Vehicle";
+    return "Stock";
+}
+
+const char *z502_ai_other_menu_short(uint32_t ui_idx) {
+    (void)ui_idx;
+    uint32_t c = other_sel();
+    if (ai_is_zh()) {
+        if (c == 1u) return "\xE5\x85\xA8\xE9\x83\xA8";             /* 全部 */
+        if (c == 2u) return "\xE5\x8A\xA8\xE7\x89\xA9";             /* 动物 */
+        if (c == 3u) return "\xE9\xA3\x9E\xE6\x9C\xBA";             /* 飞机 */
+        if (c == 4u) return "\xE4\xBA\xBA+\xE4\xBA\xA4\xE9\x80\x9A"; /* 人+交通 */
+        return "\xE9\xBB\x98\xE8\xAE\xA4";                          /* 默认 */
+    }
+    if (c == 1u) return "All";
+    if (c == 2u) return "Animal";
+    if (c == 3u) return "Plane";
+    if (c == 4u) return "Ppl+Veh";
+    return "Stock";
+}
+
+uint32_t z502_ai_other_menu_get(void) {
+    return other_canon_to_ui(other_sel());
+}
+
+void z502_ai_other_menu_pick(uint32_t ui_idx) {
+    uint32_t v = other_ui_to_canon(ui_idx);
     z502_persist_set_field_w2(Z502_PERSIST_W2_AI_OTHER_SHIFT, Z502_PERSIST_W2_AI_OTHER_MASK, v);
     mark_dirty(Z502_AI_OTHER_SLOTS);
 }

@@ -486,7 +486,7 @@ def run_tests() -> None:
     assert state["utf8_slots"][282] == ("SD 快门声 6-14", FW_DATA.TEXT_STYLE_LABEL)
     assert state["utf8_slots"][283] == ("更多", FW_DATA.TEXT_STYLE_VALUE)
     assert state["utf8_slots"][284] == ("快门声量", FW_DATA.TEXT_STYLE_LABEL)
-    assert state["utf8_slots"][285] == ("2档", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["utf8_slots"][285] == ("2级", FW_DATA.TEXT_STYLE_VALUE)
     # Verify CJK font metrics patched into FW_MENU_FONT_REC_VA (face=2, size=38, horiz=98)
     font_lo = struct.unpack("<Q", uc.mem_read(FW_DATA.MENU_FONT_REC_VA, 8))[0]
     assert (font_lo & 0xFF) == 2 and ((font_lo >> 8) & 0xFF) == 38 and ((font_lo >> 16) & 0xFF) == 98
@@ -496,10 +496,10 @@ def run_tests() -> None:
     # Open Shutter Sound sub-page in ZH mode -> title & options in UTF-8 + mode=4
     uc.mem_write(NAV_VA, struct.pack("<Q", WIN_VA))
     call(open_fn_va, NAV_VA)
-    assert state["utf8_slots"][271][0] == "原厂 (Nikon)"
-    assert state["utf8_slots"][272][0] == "徕卡 M"
-    assert state["utf8_slots"][273][0] == "经典单反"
-    assert state["utf8_slots"][274][0] == "胶片单反"
+    assert state["utf8_slots"][271][0] == "默认 (Nikon)"
+    assert state["utf8_slots"][272][0] == "Leica M"
+    assert state["utf8_slots"][273][0] == "标准单反"
+    assert state["utf8_slots"][274][0] == "传统单反"
     assert state["utf8_slots"][275][0] == "Hasselblad"
     assert state["utf8_slots"][276][0] == "M11"
     call(syms["z502_menu_sub_setup_entry"], SUB_WIN_VA)
@@ -514,6 +514,21 @@ def run_tests() -> None:
     call(boot_wrapper)
     assert bytes(uc.mem_read(FW_DATA.GATE_STATE_VA, FW_DATA.BOOT_CLEAR_BYTES)) == b"\x00" * 204
     print("PASS 5: boot_clear wipes 204 B (0xC0..0xC3: gate + shutter + menu font/state)")
+
+    # 6. Verify EVERY Chinese character across ALL feature menus exists in Z50II stock ZH_CN font
+    from features import ALL_FEATURES
+    r64 = lambda va: struct.unpack_from("<Q", stock, va - 0x40160000)[0]
+    zh_blob = r64(FW_DATA.LANG_BLOB_PTRS_VA + 8 * FW_DATA.LANG_ZH_INDEX)
+    zh_next = r64(FW_DATA.LANG_BLOB_PTRS_VA + 8 * (FW_DATA.LANG_ZH_INDEX + 1))
+    zh_chars = set(stock[zh_blob - 0x40160000 : zh_next - 0x40160000].decode("utf-16le", errors="ignore"))
+    for cls in ALL_FEATURES:
+        for spec in cls().menu_items():
+            for txt in [spec.title_zh, *spec.options_zh, *spec.short_options_zh]:
+                if not txt:
+                    continue
+                missing = [ch for ch in txt if ord(ch) >= 0x80 and ch not in zh_chars]
+                assert not missing, f"Menu {spec.id} text {txt!r} has glyphs missing from stock ZH_CN font: {missing}"
+    print("PASS 6: 100% of ZH_CN menu glyphs verified present in stock Z50II font (0 missing)")
     print("MENU KIT UNICORN OK")
 
 
