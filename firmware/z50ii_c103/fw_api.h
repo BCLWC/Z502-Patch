@@ -43,6 +43,11 @@
 #define FW_BATT_STATE_TEXT_SLOT   0x12Au          /* TEXT_INIT slot 298 (51B buf for smoothing state) */
 #define FW_BATT_HUD_TEXT_SLOT     0x12Bu          /* TEXT_INIT slot 299 (HUD battery text slot) */
 
+/* ---- Hidden InvenSense ICM-42605 6-axis IMU & Gyroflow .gcsv logger ---- */
+#define FW_IMU_I2C_HANDLE_VA      0x0A02F5FD70ULL /* u32 I2C bus handle for onboard IMU */
+#define FW_IMU_IS_ICM_VA          0x0A02F5FD74ULL /* u8 == 1 when onboard IMU is ICM-42605 */
+#define FW_GYRO_ANCHOR_TEXT_SLOT  0x128u          /* TEXT_INIT slot 296 (51B buf for gyro anchor) */
+
 #define FW_PROP_SHUTTER_EN_VA     0x0A03E7CD88ULL /* setting 0x220A */
 #define FW_PROP_SHUTTER_TYPE_VA   0x0A03E70D28ULL /* setting 0x02001BBA */
 #define FW_PROP_SILENT_VA         0x0A03E70D08ULL /* setting 0x06001BB2 */
@@ -78,9 +83,18 @@
 #define FW_FN_POSTURE_GET_ID      0x40C8BC4CULL /* u32 (void): live camera posture id */
 #define FW_FN_POSTURE_TO_ORIENT   0x40E9C0C4ULL /* u32 (u32 id, const u32 vec[3]) -> 0=0°,1=270°,2=90° */
 #define FW_FN_FILE_OPEN           0x402E2C60ULL
+#define FW_FN_FILE_DISPATCH       0x402E2AA0ULL /* internal FS request dispatcher */
 #define FW_FN_FILE_READ           0x402E2D60ULL
+#define FW_FN_FILE_WRITE          0x402E2DCCULL /* int (fd, src, bytes, *actual) */
+#define FW_FN_FILE_CREAT          0x402E2F18ULL /* int (path, attr=0x20) -> fd */
 #define FW_FN_FILE_CLOSE          0x402E2CC0ULL
 #define FW_FN_FILE_SIZE           0x402E2E38ULL
+#define FW_FN_I2C_LOCK            0x40CA7978ULL /* int (uint32_t handle) -> 0 on OK */
+#define FW_FN_I2C_UNLOCK          0x40CA7A60ULL /* int (uint32_t handle) -> 0 on OK */
+#define FW_FN_I2C_XFER            0x40CA7B38ULL /* int (uint32_t handle, void *req32) -> 0 on OK */
+#define FW_FN_IMU_STOCK_READ      0x40C8C450ULL /* stock periodic IMU accel poll */
+#define FW_FN_IMU_WRITE_REG       0x40C8E158ULL /* int (reg, data, len) -> 1 on OK */
+#define FW_FN_VIDEO_TKHD_WRITER   0x40CF14ECULL /* Track-1 video tkhd writer at movie stop */
 #define FW_FN_DIR_OPEN            0x402E5F4CULL /* uint32_t (path, int32_t *fd) -> 0 */
 #define FW_FN_DIR_NEXT            0x402E5FFCULL /* uint32_t (fd, entry_0x220) -> 0 | 0x80000030 */
 #define FW_FN_DIR_CLOSE           0x402E604CULL /* uint32_t (fd) -> 0 */

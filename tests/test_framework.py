@@ -216,15 +216,15 @@ def test_build_shutter_sound_preset() -> None:
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient",
+            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient", "gyro_gcsv",
         ]
         assert manifest["tick_fns"] == [
-            "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick",
+            "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick", "z502_gyro_gcsv_tick",
         ]
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "video_orient",
+            "ai_bird", "ai_other", "video_orient", "gyro_gcsv",
         ]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)

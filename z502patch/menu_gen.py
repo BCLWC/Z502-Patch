@@ -29,12 +29,12 @@ from .image import Image
 if TYPE_CHECKING:
     from .builder import PatchBuilder
 
-# Nikon EXPEED 7 dynamic text slot pool (0..299 total; 270..299 reserved for patch UI)
-MENU_SLOT_SUB_TITLE = 270
-MENU_SLOT_SUB_OPT_BASE = 271   # 271..279: shared across leaf sub-pages (max 9 options)
+# Nikon EXPEED 7 dynamic text slot pool (0..299 total; 240..299 verified unused by stock Z50II)
+MENU_SLOT_SUB_TITLE = 240
+MENU_SLOT_SUB_OPT_BASE = 241   # 241..249: shared across leaf sub-pages (max 9 options)
 MENU_MAX_OPTIONS = 9
-MENU_SLOT_ITEM_BASE = 280      # 280..297: dynamically allocated by TextSlotAllocator
-MENU_SLOT_MAX = 297            # 298..299 (0x12A..0x12B) reserved for battery_pct HUD/state
+MENU_SLOT_ITEM_BASE = 250      # 250..295: dynamically allocated by TextSlotAllocator (23 menus)
+MENU_SLOT_MAX = 295            # 296 (0x128)=gyro_gcsv anchor, 297=spare, 298..299=battery_pct HUD
 
 MENU_VALID_KINDS = ("choice", "toggle")
 MENU_KIND_CODES = {

@@ -65,6 +65,11 @@ class FW_DATA:
     HUD_WARM_MODE_VA = 0x0A03413D3B     # u8 warm/night HUD mode (1 = warm -> color 0x35)
     BATT_STATE_TEXT_SLOT = 0x12A        # TEXT_INIT slot 298 (51 B buf in STYLE_WORDS[298]+8; zero overlap with 0xC0..0xC3)
     BATT_HUD_TEXT_SLOT = 0x12B          # TEXT_INIT slot 299 (bound by SLOT_ADDRS for HUD text draw)
+
+    # ---- Hidden InvenSense ICM-42605 6-axis IMU & Gyroflow .gcsv logger (byte-verified C1.03) ----
+    IMU_I2C_HANDLE_VA = 0x0A02F5FD70    # u32 I2C bus handle for onboard IMU (0x68 ICM-42605)
+    IMU_IS_ICM_VA = 0x0A02F5FD74        # u8 == 1 when onboard chip is ICM-42605 (vs legacy 0x1D accel)
+    GYRO_ANCHOR_TEXT_SLOT = 0x128       # TEXT_INIT slot 296 (51 B buf in STYLE_WORDS[296]+8; 8B-aligned anchor)
     BATT_SLOT_ADDRS = (
         0x0A02837BC4,                   # 0xA02837B08 + 0xBC (view 0x15 item[2]+0x1C)
         0x0A02837D54,                   # 0xA02837C98 + 0xBC (view 0x16 item[2]+0x1C)
@@ -262,9 +267,18 @@ class FW_FUNCS:
     POSTURE_GET_ID = 0x40C8BC4C       # u32 (void): live camera posture id
     POSTURE_TO_ORIENT = 0x40E9C0C4    # u32 (u32 id, const u32 vec[3]) -> 0=0°,1=270°,2=90°
     FILE_OPEN = 0x402E2C60
+    FILE_DISPATCH = 0x402E2AA0        # internal FS request dispatcher called by FILE_OPEN/CREAT/WRITE
     FILE_READ = 0x402E2D60
+    FILE_WRITE = 0x402E2DCC           # int (int fd, const void *src, uint32_t bytes, uint32_t *actual)
+    FILE_CREAT = 0x402E2F18           # int (const char *path, uint32_t attr=0x20) -> fd (create+trunc)
     FILE_CLOSE = 0x402E2CC0
     FILE_SIZE = 0x402E2E38
+    I2C_LOCK = 0x40CA7978             # int (uint32_t handle) -> 0 on OK
+    I2C_UNLOCK = 0x40CA7A60           # int (uint32_t handle) -> 0 on OK
+    I2C_XFER = 0x40CA7B38             # int (uint32_t handle, void *req32) -> 0 on OK
+    IMU_STOCK_READ = 0x40C8C450       # stock periodic IMU accel poll (called from 0x40C8E280)
+    IMU_WRITE_REG = 0x40C8E158        # int (uint8_t reg, const uint8_t *data, uint32_t len) -> 1 on OK
+    VIDEO_TKHD_WRITER = 0x40CF14EC    # Track-1 video tkhd writer (called once at movie stop from 0x40CF1060)
     DIR_OPEN = 0x402E5F4C             # uint32_t (path, int32_t *fd) -> 0 on OK
     DIR_NEXT = 0x402E5FFC             # uint32_t (fd, entry_0x220) -> 0 on entry, 0x80000030 on end
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
@@ -387,6 +401,11 @@ class FW_HOOKS:
     )
     # MP4/MOV video track (Track 1) tkhd 36-byte transformation matrix copy
     VIDEO_TKHD_MATRIX_SITE = (0x40CF1E7C, 0x40CE61F8)
+    # Hidden ICM-42605 200 Hz gyro wakeup & Gyroflow .gcsv sidecar logger
+    GYRO_IMU_POLL_SITE = (0x40C8E280, 0x40C8C450)
+    GYRO_FILE_OPEN_SITE = (0x402E2CA8, 0x402E2AA0)
+    GYRO_FILE_CREAT_SITE = (0x402E2F58, 0x402E2AA0)
+    GYRO_MOVIE_STOP_SITE = (0x40CF1060, 0x40CF14EC)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

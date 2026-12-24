@@ -132,14 +132,14 @@ def main() -> int:
         assert [m["id"] for m in m_combo["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "video_orient",
+            "ai_bird", "ai_other", "video_orient", "gyro_gcsv",
         ]
         vo_menu = m_combo["menu_items"][8]
-        assert vo_menu["target"] == "video" and vo_menu["label_slot"] == 296 and vo_menu["value_slot"] == 297
+        assert vo_menu["target"] == "video" and vo_menu["label_slot"] == 266 and vo_menu["value_slot"] == 267
         assert "视频记录方向".encode("utf-8") in elf_bytes
         print(
             f"PASS 0: video_orient + combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
-            f"9 bilingual menus (slots 280..297, incl. 视频记录方向), zplugin replay OK"
+            f"10 bilingual menus (slots 250..269, incl. 视频记录方向 + Gyroflow 数据), zplugin replay OK"
         )
 
         syms = {k: int(v, 16) for k, v in m_combo["runtime"]["symbols"].items()}
