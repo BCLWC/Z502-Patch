@@ -70,6 +70,8 @@ def test_target_consistency() -> None:
         ("FW_FN_CV_FRAME_INVAL", "CV_FRAME_INVAL"),
         ("FW_FN_CV_GET_SUBJECT_DB", "CV_GET_SUBJECT_DB"),
         ("FW_FN_CV_COMMIT_SELECTION", "CV_COMMIT_SELECTION"),
+        ("FW_FN_SS_GET_GROUP", "SS_GET_GROUP"),
+        ("FW_FN_SS_MANUAL_SWITCH", "SS_MANUAL_SWITCH"),
     ):
         assert int(defs[c_name].rstrip("ULL"), 16) == getattr(sym.FW_FUNCS, py_name)
     for c_name, py_name in (

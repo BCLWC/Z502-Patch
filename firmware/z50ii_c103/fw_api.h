@@ -110,6 +110,8 @@
 #define FW_FN_CV_FRAME_INVAL      0x40FB8CE0ULL /* void (void *cv_in) */
 #define FW_FN_CV_GET_SUBJECT_DB   0x40FBAE04ULL /* void *(void) -> SubjectDb* */
 #define FW_FN_CV_COMMIT_SELECTION 0x40FC666CULL /* void (void *commit_ctx) */
+#define FW_FN_SS_GET_GROUP        0x410C7CC0ULL /* void *(void *db, int32_t gid) */
+#define FW_FN_SS_MANUAL_SWITCH    0x410CFED4ULL /* int32_t (db, dir, int32_t *out_gid, a3, a4) */
 #define FW_FN_DIR_OPEN            0x402E5F4CULL /* uint32_t (path, int32_t *fd) -> 0 */
 #define FW_FN_DIR_NEXT            0x402E5FFCULL /* uint32_t (fd, entry_0x220) -> 0 | 0x80000030 */
 #define FW_FN_DIR_CLOSE           0x402E604CULL /* uint32_t (fd) -> 0 */

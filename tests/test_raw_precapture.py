@@ -219,8 +219,8 @@ def main() -> int:
         assert manifest["features"] == [
             "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "face_priority", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        assert len(manifest["hooks"]) == 27  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct + 2 face_priority + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
-        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 25
+        assert len(manifest["hooks"]) == 28  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct + 3 face_priority + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
+        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 26
         assert [m["id"] for m in manifest["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",

@@ -26,21 +26,29 @@ class FacePriorityFeature(Feature):
 
     def hooks(self) -> list[HookSpec]:
         cv_site, cv_callee = FW_HOOKS.FACE_CV_FRAME_SITE
-        a1_site, a1_callee = FW_HOOKS.FACE_COMMIT_SEL_SITE
+        ss_site, ss_callee = FW_HOOKS.FACE_SS_SELECT_SITE
+        man_site, man_callee = FW_HOOKS.FACE_SS_MANUAL_SITE
         return [
             HookSpec(
                 target_va=cv_site,
                 orig_callee=cv_callee,
                 fn="z502_face_cv_frame_wrap",
                 kind="direct_bl",
-                purpose="Live CV 3-plane input frame tap (0x40FB8E20 -> 0x40FB8CE0) for one-shot probe",
+                purpose="Live CV 176x118 planar YUV444 frame tap (0x40FB8E20 -> 0x40FB8CE0) for one-shot probe",
             ),
             HookSpec(
-                target_va=a1_site,
-                orig_callee=a1_callee,
-                fn="z502_face_commit_sel_wrap",
+                target_va=ss_site,
+                orig_callee=ss_callee,
+                fn="z502_face_ss_select_wrap",
                 kind="direct_bl",
-                purpose="Hook A1 (0x40FB8EB8 -> 0x40FC666C): multi-face SelectionList rank promotion",
+                purpose="SubjectSelectService auto primary face override (0x410C0B94 -> 0x410C7CC0)",
+            ),
+            HookSpec(
+                target_va=man_site,
+                orig_callee=man_callee,
+                fn="z502_face_ss_manual_wrap",
+                kind="direct_bl",
+                purpose="SubjectSelectService manual L/R arrow switch tracker (0x410C0AA8 -> 0x410CFED4)",
             ),
         ]
 
