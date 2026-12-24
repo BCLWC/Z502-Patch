@@ -240,6 +240,33 @@ def build(*, stock: bytes, preset: str = "base", feature_names: list[str] | None
         if menu_kit_src not in sources:
             sources.append(menu_kit_src)
 
+    # Global dynamic text-slot collision guard (0..299 TEXT_INIT pool)
+    slot_owners: dict[int, str] = {}
+
+    def _claim_slot(slot: int, owner: str) -> None:
+        if slot in slot_owners:
+            raise BuildError(f"dynamic text slot {slot} collision: '{slot_owners[slot]}' vs '{owner}'")
+        slot_owners[slot] = owner
+
+    if menu_specs:
+        from . import menu_gen as _mg
+        _claim_slot(_mg.MENU_SLOT_SUB_TITLE, "menu:sub_title")
+        for _si in range(_mg.MENU_MAX_OPTIONS):
+            _claim_slot(_mg.MENU_SLOT_SUB_OPT_BASE + _si, f"menu:sub_opt[{_si}]")
+        for _it in allocated_menu_items:
+            _claim_slot(int(_it["label_slot"]), f"menu:{_it['id']}:label")
+            _claim_slot(int(_it["value_slot"]), f"menu:{_it['id']}:value")
+    if has_fwver:
+        _claim_slot(int(fw_sym.FW_DATA.FWVER_BADGE_TEXT_SLOT), "fwver:badge")
+        _claim_slot(int(fw_sym.FW_DATA.FWVER_TEXT_SLOT), "fwver:text")
+    if "gyro_gcsv" in feat_name_set:
+        _claim_slot(int(fw_sym.FW_DATA.GYRO_ANCHOR_TEXT_SLOT), "gyro_gcsv:anchor")
+    if "face_priority" in feat_name_set:
+        _claim_slot(int(fw_sym.FW_DATA.FACE_PRIO_ANCHOR_TEXT_SLOT), "face_priority:anchor")
+    if "battery_pct" in feat_name_set:
+        _claim_slot(int(fw_sym.FW_DATA.BATT_STATE_TEXT_SLOT), "battery_pct:state")
+        _claim_slot(int(fw_sym.FW_DATA.BATT_HUD_TEXT_SLOT), "battery_pct:hud")
+
     # z52-style generated periodic dispatcher: z502_modules_tick() calls every enabled
     # feature's tick_fn in canonical order. The gate periodic hook invokes it.
     tick_fns = [f.tick_fn for f in features if getattr(f, "tick_fn", None)]
@@ -381,29 +408,34 @@ def build(*, stock: bytes, preset: str = "base", feature_names: list[str] | None
     label = label or preset
     name = f"{pkg['model']}-{pkg['firmware'].replace('.', '')}-{label}"
     feat_names = [f.name for f in features]
-    stage_text = (
-        "stage 3 experimental DISABLED MMU diagnostic: map one heap page, call 8-byte function, unmap; no module loading"
-        if has_official_map_probe else
-        ("stage 3 experimental fixed-memory Loader v2: WL2.PATCH at audited ROX/RW dual view "
-         "(no heap, no page-table edits, no TLBI)"
-         if has_loader_v2 else
-        ("stage 2 stable resident Loader: WL.PATCH validation + SD probe "
-         "(validation-only; no payload execution)"
-         if "loader" in feat_names else
-        ("static combo build: gate (10 Hz) + native multi-domain UI (0x2EB + Photo 0x01A + Setup 0x297 + Camera Sounds 0x2D3) + shutter sound + RAW pre-capture + battery HUD"
-         if ("shutter_sound" in feat_names and "raw_precapture" in feat_names and "battery_pct" in feat_names) else
-        ("static combo build: gate (10 Hz) + native multi-domain UI (0x2EB + Photo 0x01A->0x0BC + Camera Sounds 0x2D3->0x2D5) + shutter sound + C15/C30 RAW pre-capture"
-         if ("shutter_sound" in feat_names and "raw_precapture" in feat_names) else
-        ("static feature build: gate (10 Hz) + native Setup menu (0x2EB + 0x297->0x2D5) + smooth battery HUD"
-         if "battery_pct" in feat_names else
-        ("static feature build: gate (10 Hz) + native Photo menu (0x2EB + 0x01A->0x0BC) + C15/C30 RAW pre-capture"
-         if "raw_precapture" in feat_names else
-        ("static feature build: gate (10 Hz) + native UI menu (0x2EB + Camera Sounds 0x2D3->0x2D5) + shutter sound"
-         if "shutter_sound" in feat_names else
-        ("static UI smoke build: gate (10 Hz) + Firmware Version (0x2EB) status line"
-         if has_fwver else
-         "stage 1 foundation: gate ABI v3 + 10 Hz periodic tick + persist helper + early-boot/warm-resume state clear"))))))))
-    )
+    non_core = [fn for fn in feat_names if fn not in ("gate", "fwver")]
+    if has_official_map_probe:
+        stage_text = (
+            "stage 3 experimental DISABLED MMU diagnostic: map one heap page, "
+            "call 8-byte function, unmap; no module loading"
+        )
+    elif has_loader_v2:
+        stage_text = (
+            "stage 3 experimental fixed-memory Loader v2: WL2.PATCH at audited ROX/RW dual view "
+            "(no heap, no page-table edits, no TLBI)"
+        )
+    elif "loader" in feat_names:
+        stage_text = (
+            "stage 2 stable resident Loader: WL.PATCH validation + SD probe "
+            "(validation-only; no payload execution)"
+        )
+    elif non_core:
+        stage_text = (
+            f"static pure-RO build ({len(non_core)} feature(s): {', '.join(non_core)}; "
+            f"{len(allocated_menu_items)} native bilingual menu(s), {len(hooks_out)} hook(s))"
+        )
+    elif has_fwver:
+        stage_text = "static UI smoke build: gate (10 Hz) + Firmware Version (0x2EB) status line"
+    else:
+        stage_text = (
+            "stage 1 foundation: gate ABI v3 + 10 Hz periodic tick + persist helper "
+            "+ early-boot/warm-resume state clear"
+        )
     manifest = {
         "name": name,
         "stage": stage_text,

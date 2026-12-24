@@ -517,7 +517,7 @@ static unsigned int shutter_load_sd_slot(volatile z502_shutter_ram_t *ram, unsig
 
         if (cid == 0x20746D66u) {
             unsigned int audio_fmt, bps, extra;
-            if (csz < 16u || !dma_read_bytes(&r, hdr, 16u)) {
+            if (csz < 16u || (csz - 16u) > SH_WAV_MAX_SKIP || !dma_read_bytes(&r, hdr, 16u)) {
                 (void)SH_FILE_CLOSE(fd);
                 return Z502_SHUTTER_SD_BAD_WAV;
             }
@@ -544,6 +544,10 @@ static unsigned int shutter_load_sd_slot(volatile z502_shutter_ram_t *ram, unsig
             data_bytes = csz;
             break;
         } else {
+            if (csz > SH_WAV_MAX_SKIP) {
+                (void)SH_FILE_CLOSE(fd);
+                return Z502_SHUTTER_SD_BAD_WAV;
+            }
             unsigned int skip = csz + (csz & 1u);
             if (skip > SH_WAV_MAX_SKIP || (skip > 0u && !dma_read_bytes(&r, (unsigned char *)0, skip))) {
                 (void)SH_FILE_CLOSE(fd);
@@ -867,8 +871,11 @@ static void shutter_poll_hotkey(volatile z502_shutter_anchor_t *a,
         a->key_state = upper | hold | 0x100u;
         a->mode = next_mode;
         if (next_mode >= Z502_SHUTTER_SD_BASE && ram) {
+            ram->ext.sd_busy = 1u;
+            shutter_dmb();
             unsigned int res = shutter_load_sd_slot(ram, next_mode - Z502_SHUTTER_SD_BASE);
             ks_set_sd_status(a, res);
+            ram->ext.sd_busy = 0u;
         }
         persist_save_mode(next_mode);
         if (ram) ram->ext.persist_saves += 1u;
@@ -923,7 +930,7 @@ void z502_shutter_sound_menu_open(void) {
     volatile z502_shutter_ram_t *ram;
     shutter_init_anchor_if_needed(a);
     ram = shutter_ensure_ram(a);
-    if (!ram) return;
+    if (!ram || ram->ext.sd_busy != 0u) return;
     ram->ext.sd_busy = 1u;
     shutter_dmb();
     shutter_scan_sd_catalog(ram);
@@ -1003,7 +1010,7 @@ unsigned int z502_shutter_sound_sd2_visible(void) {
     shutter_init_anchor_if_needed(a);
     ram = shutter_ensure_ram(a);
     if (!ram) return 0u;
-    if (!ram->cat.scanned) {
+    if (!ram->cat.scanned && ram->ext.sd_busy == 0u) {
         ram->ext.sd_busy = 1u;
         shutter_dmb();
         shutter_scan_sd_catalog(ram);
@@ -1159,8 +1166,12 @@ void z502_shutter_sound_tick(void) {
                     unsigned int res;
                     ram->ext.boot_sd_tries += 1u;
                     ram->ext.boot_sd_wait = SH_BOOT_SD_WAIT_TICKS;
+                    ram->ext.sd_busy = 1u;
+                    shutter_dmb();
                     shutter_scan_sd_catalog(ram);
                     res = shutter_load_sd_slot(ram, target - Z502_SHUTTER_SD_BASE);
+                    ram->ext.sd_busy = 0u;
+                    shutter_dmb();
                     if (res == Z502_SHUTTER_SD_OK || res == Z502_SHUTTER_SD_BAD_WAV ||
                         ram->ext.boot_sd_tries >= SH_BOOT_SD_MAX_TRIES) {
                         ks_set_sd_status(a, res);

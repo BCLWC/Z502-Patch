@@ -70,13 +70,13 @@ def _make_synthetic_a1a() -> bytes:
     seed = 0x12345678
     for i in range(92736):
         seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        body[i] = ((seed >> 16) % 17 - 8) & 0xFF
+        body[i] = ((seed >> 16) % 33 - 16) & 0xFF
     q_off = 92736
     for ch in range(1536):
-        struct.pack_into("<ii", body, q_off + ch * 8, 0, 0x60000000)
+        struct.pack_into("<ii", body, q_off + ch * 8, 8, 0x60000000)
     sh_off = 92736 + 1536 * 8
     for ch in range(1536):
-        body[sh_off + ch] = (-6) & 0xFF
+        body[sh_off + ch] = (-3) & 0xFF
     crc = zlib.crc32(body) & 0xFFFFFFFF
     hdr = struct.pack("<8I", 0x4146385A, 2, crc, 106592, 0, 0, 0, 0)
     return hdr + bytes(body)

@@ -62,8 +62,11 @@ def _box(tag: bytes, body: bytes) -> bytes:
     return struct.pack(">I", 8 + len(body)) + tag + body
 
 
-def _make_z50ii_stock_mov(nf: int = 30, w: int = 3840, h: int = 2160, vts: int = 30000, vdelta: int = 1001) -> bytes:
-    """Build a minimal valid Z50II-style MOV (ftyp | moov(mvhd + vide trak + udta) | mdat >= 64 KiB)."""
+def _make_z50ii_stock_mov(
+    nf: int = 30, w: int = 3840, h: int = 2160, vts: int = 30000, vdelta: int = 1001,
+    *, large_stsz: bool = False, moov_at_end: bool = False,
+) -> bytes:
+    """Build a minimal valid Z50II-style MOV (supports huge stsz > 4 KiB & moov-after-mdat)."""
     dur = nf * vdelta
     ftyp = _box(b"ftyp", b"qt  \x20\x05\x03\x00qt  \x00\x00\x00\x00")
     mvhd_body = bytearray(100)
@@ -83,7 +86,11 @@ def _make_z50ii_stock_mov(nf: int = 30, w: int = 3840, h: int = 2160, vts: int =
 
     hdlr = _box(b"hdlr", b"\x00" * 8 + b"vide" + b"\x00" * 12 + b"VideoHandler\x00")
     stts = _box(b"stts", struct.pack(">IIII", 0, 1, nf, vdelta))
-    stsz = _box(b"stsz", struct.pack(">III", 0, 1024, nf))
+    if large_stsz:
+        # Realistic per-frame 4-byte sample table -> trak exceeds 4 KiB (e.g. > 8 KiB for 2000 frames)
+        stsz = _box(b"stsz", struct.pack(">III", 0, 0, nf) + (struct.pack(">I", 4096) * nf))
+    else:
+        stsz = _box(b"stsz", struct.pack(">III", 0, 1024, nf))
     stbl = _box(b"stbl", stts + stsz)
     minf = _box(b"minf", stbl)
     mdia = _box(b"mdia", mdhd + hdlr + minf)
@@ -91,7 +98,7 @@ def _make_z50ii_stock_mov(nf: int = 30, w: int = 3840, h: int = 2160, vts: int =
     udta = _box(b"udta", b"\x00" * 4096)  # extends past 4 KiB just like real Z50II MOV!
     moov = _box(b"moov", mvhd + trak + udta)
     mdat = _box(b"mdat", b"\xAA" * 65536)
-    return ftyp + moov + mdat
+    return (ftyp + mdat + moov) if moov_at_end else (ftyp + moov + mdat)
 
 
 def _pb_decode(buf: bytes) -> list[tuple[int, int, object]]:
@@ -183,6 +190,7 @@ def run_tests() -> None:
         "stock_imu_calls": 0,
         "stock_tkhd_calls": 0,
         "dcache_cleans": 0,
+        "dcache_civacs": 0,
         "next_fd": 10,
         "open_fds": {},     # fd -> [path, pos]
         "vfs": {},          # path -> bytearray
@@ -192,6 +200,7 @@ def run_tests() -> None:
     stubs = {
         FW_FUNCS.HEAP_ALLOC,
         FW_FUNCS.DCACHE_CLEAN,
+        FW_FUNCS.DCACHE_CIVAC,
         FW_FUNCS.FILE_OPEN,
         FW_FUNCS.FILE_DISPATCH,
         FW_FUNCS.FILE_CREAT,
@@ -219,6 +228,8 @@ def run_tests() -> None:
             u.reg_write(R.UC_ARM64_REG_X0, ptr)
         elif addr == FW_FUNCS.DCACHE_CLEAN:
             state["dcache_cleans"] += 1
+        elif addr == FW_FUNCS.DCACHE_CIVAC:
+            state["dcache_civacs"] += 1
         elif addr == FW_FUNCS.FILE_DISPATCH:
             u.reg_write(R.UC_ARM64_REG_X0, 7)
         elif addr == FW_FUNCS.FILE_OPEN:
@@ -479,7 +490,33 @@ def run_tests() -> None:
                 seen_motion = True
     assert total_imu == 100, f"Expected all 100 embedded IMU samples, got {total_imu}"
     assert seen_motion, "Expected bias-subtracted +10.0 dps motion sample in Protobuf track!"
-    print(f"PASS 4: Non-destructive GyroflowProtobuf MOV embed ({len(tail)} B tail, {total_imu}/100 IMU samples, +10.0 dps verified, 0 stock bytes modified) verified")
+    assert state["dcache_civacs"] > 0, "Expected DCACHE_CIVAC on every DMA file read!"
+    print(f"PASS 4: Non-destructive GyroflowProtobuf MOV embed ({len(tail)} B tail, {total_imu}/100 IMU samples, {state['dcache_civacs']} CIVACs, +10.0 dps verified, 0 stock bytes modified) verified")
+
+    # PASS 4b: Long-clip (> 4 KiB trak/stsz, 1500 frames) + moov-at-EOF streaming box parse & embed!
+    long_mov = _make_z50ii_stock_mov(
+        nf=1500, w=3840, h=2160, vts=60000, vdelta=1001, large_stsz=True, moov_at_end=True
+    )
+    long_eof = len(long_mov)
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4604.~P4", cmd=4, flags=0x301)
+    call(syms["z502_gyro_imu_poll_wrap"])
+    for _ in range(15):
+        state["fifo_queue"].extend(_make_gyro_pkt(1000, -500, 200))
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    call(syms["z502_gyro_movie_stop_wrap"], 0)
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    mp4_path = "A:\\DCIM\\100NIKON\\DSC_4604.MP4"
+    state["vfs"][mp4_path] = bytearray(long_mov)
+    for _ in range(4):
+        call(syms["z502_gyro_gcsv_tick"])
+    out_long = bytes(state["vfs"][mp4_path])
+    assert out_long[:long_eof] == long_mov
+    ltail = out_long[long_eof:]
+    l_sz32, l_tag, l_sz64 = struct.unpack_from(">I4sQ", ltail, 0)
+    assert l_sz32 == 1 and l_tag == b"mdat" and l_sz64 == 16 + 1500 * 640
+    print(f"PASS 4b: Streaming box parser handles 1500-frame (>6 KiB stsz) + EOF-moov MP4 ({len(ltail)} B tail) OK")
 
     # PASS 5: Non-ICM chip guard
     uc.mem_write(FW_DATA.IMU_IS_ICM_VA, struct.pack("<B", 0))

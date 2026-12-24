@@ -66,6 +66,8 @@ class FW_DATA:
     HUD_WARM_MODE_VA = 0x0A03413D3B     # u8 warm/night HUD mode (1 = warm -> color 0x35)
     BATT_STATE_TEXT_SLOT = 0x12A        # TEXT_INIT slot 298 (51 B buf in STYLE_WORDS[298]+8; zero overlap with 0xC0..0xC3)
     BATT_HUD_TEXT_SLOT = 0x12B          # TEXT_INIT slot 299 (bound by SLOT_ADDRS for HUD text draw)
+    FWVER_BADGE_TEXT_SLOT = 294         # TEXT_INIT slot 294 (0x2EB [CF] badge; strictly above MENU_SLOT_MAX=293)
+    FWVER_TEXT_SLOT = 295               # TEXT_INIT slot 295 (0x2EB status + Shutter Count)
 
     # ---- Hidden InvenSense ICM-42605 6-axis IMU & Gyroflow .gcsv logger (byte-verified C1.03) ----
     IMU_I2C_HANDLE_VA = 0x0A02F5FD70    # u32 I2C bus handle for onboard IMU (0x68 ICM-42605)

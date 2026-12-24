@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 MENU_SLOT_SUB_TITLE = 240
 MENU_SLOT_SUB_OPT_BASE = 241   # 241..249: shared across leaf sub-pages (max 9 options)
 MENU_MAX_OPTIONS = 9
-MENU_SLOT_ITEM_BASE = 250      # 250..295: dynamically allocated by TextSlotAllocator (23 menus)
-MENU_SLOT_MAX = 295            # 296 (0x128)=gyro_gcsv anchor, 297=spare, 298..299=battery_pct HUD
+MENU_SLOT_ITEM_BASE = 250      # 250..293: dynamically allocated by TextSlotAllocator (22 menus)
+MENU_SLOT_MAX = 293            # 294..295=fwver, 296=gyro_gcsv, 297=face_priority, 298..299=battery_pct HUD
 
 MENU_VALID_KINDS = ("choice", "toggle")
 MENU_KIND_CODES = {
@@ -71,7 +71,7 @@ def _require(ok: bool, reason: str) -> None:
 
 
 class TextSlotAllocator:
-    """Bump allocator for Nikon's 280..299 dynamic text slot pool."""
+    """Bump allocator for Nikon's 250..293 dynamic menu text slot pool."""
 
     def __init__(self, start: int = MENU_SLOT_ITEM_BASE, limit: int = MENU_SLOT_MAX) -> None:
         self.start = start
@@ -194,7 +194,7 @@ def allocate_menu_items(
     specs: list[MenuItemSpec],
     slot_allocator: TextSlotAllocator | None = None,
 ) -> list[dict]:
-    """Deterministically allocate globally unique item IDs (0x4B00+) and text slots (280..299)."""
+    """Deterministically allocate globally unique item IDs (0x4B00+) and text slots (250..293)."""
     _require(len(specs) > 0, "allocate_menu_items called with no menu specs")
 
     alloc_pool = slot_allocator if slot_allocator is not None else TextSlotAllocator()

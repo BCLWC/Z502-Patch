@@ -43,6 +43,8 @@
 #define FW_HUD_WARM_MODE_VA       0x0A03413D3BULL /* u8 warm/night display mode (1=warm) */
 #define FW_BATT_STATE_TEXT_SLOT   0x12Au          /* TEXT_INIT slot 298 (51B buf for smoothing state) */
 #define FW_BATT_HUD_TEXT_SLOT     0x12Bu          /* TEXT_INIT slot 299 (HUD battery text slot) */
+#define FW_FWVER_BADGE_TEXT_SLOT  294u            /* TEXT_INIT slot 294 (0x2EB [CF] badge; zero menu overlap) */
+#define FW_FWVER_TEXT_SLOT        295u            /* TEXT_INIT slot 295 (0x2EB status + Shutter Count) */
 
 /* ---- Hidden InvenSense ICM-42605 6-axis IMU & Gyroflow .gcsv logger ---- */
 #define FW_IMU_I2C_HANDLE_VA      0x0A02F5FD70ULL /* u32 I2C bus handle for onboard IMU */

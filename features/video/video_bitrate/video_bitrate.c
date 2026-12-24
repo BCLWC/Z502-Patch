@@ -84,39 +84,52 @@ uint32_t z502_video_bitrate_check_param(void *pop) {
         *(uint32_t *)(p + Z502_VPU_OFF_BITRATE) = scale_bitrate(orig_br, fps_info, mode);
     }
 
-    /* 2. Optional H.264 hardware SPS frame_crop_*_offset (byte-verified 0x40C41834/0x40C4676C) */
+    /* 2. Optional Wave521C hardware conformance window crop (H.265 & H.264!)
+     *    Byte-verified at 0x40C584D0..0x40C584F4 & 0x40C5AB1C..0x40C5ABA8:
+     *    pop+0xD0..0xDC (confWinTop/Bot/Left/Right, multiples of 2) feed
+     *    W5_CMD_ENC_SEQ_CONF_WIN_TOP_BOT (0x134) & LEFT_RIGHT (0x138) for
+     *    both W_HEVC_ENC (fmt=0xC) and W_AVC_ENC (fmt=0x0). Add on top of
+     *    stock alignment padding (e.g. +8 bottom on 1080p). */
     uint32_t crop_applied = 0u;
-    uint32_t orig_cf = 0u, orig_cl = 0u, orig_cr = 0u, orig_ct = 0u, orig_cb = 0u;
-    if (fmt == 0u && z502_frame_guides_crop_dims) {
-        uint32_t pic_w = *(const uint32_t *)(p + 0x14u);
-        uint32_t pic_h = *(const uint32_t *)(p + 0x18u);
+    uint32_t orig_ct = 0u, orig_cb = 0u, orig_cl = 0u, orig_cr = 0u;
+    if (z502_frame_guides_crop_dims) {
+        uint32_t pic_w = *(const uint32_t *)(p + Z502_VPU_OFF_PIC_WIDTH);
+        uint32_t pic_h = *(const uint32_t *)(p + Z502_VPU_OFF_PIC_HEIGHT);
         uint32_t cl = 0u, cr = 0u, ct = 0u, cb = 0u;
         if (z502_frame_guides_crop_dims(pic_w, pic_h, NULL, NULL, &cl, &cr, &ct, &cb)) {
-            orig_cf = *(const uint32_t *)(p + 0xB8u);
-            orig_cl = *(const uint32_t *)(p + 0xBCu);
-            orig_cr = *(const uint32_t *)(p + 0xC0u);
-            orig_ct = *(const uint32_t *)(p + 0xC4u);
-            orig_cb = *(const uint32_t *)(p + 0xC8u);
-            *(uint32_t *)(p + 0xB8u) = 1u;
-            *(uint32_t *)(p + 0xBCu) = cl;
-            *(uint32_t *)(p + 0xC0u) = cr;
-            *(uint32_t *)(p + 0xC4u) = ct;
-            *(uint32_t *)(p + 0xC8u) = cb;
-            crop_applied = 1u;
+            orig_ct = *(const uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_TOP);
+            orig_cb = *(const uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_BOT);
+            orig_cl = *(const uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_LEFT);
+            orig_cr = *(const uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_RIGHT);
+            uint32_t new_ct = orig_ct + ct;
+            uint32_t new_cb = orig_cb + cb;
+            uint32_t new_cl = orig_cl + cl;
+            uint32_t new_cr = orig_cr + cr;
+            if (((new_ct | new_cb | new_cl | new_cr) & 1u) == 0u &&
+                new_ct <= 0xFFFEu && new_cb <= 0xFFFEu &&
+                new_cl <= 0xFFFEu && new_cr <= 0xFFFEu &&
+                new_ct + new_cb < pic_h && new_cl + new_cr < pic_w) {
+                *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_TOP)   = new_ct;
+                *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_BOT)   = new_cb;
+                *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_LEFT)  = new_cl;
+                *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_RIGHT) = new_cr;
+                crop_applied = 1u;
+            }
         }
     }
 
     uint32_t rc = VBR_STOCK_CHECK(pop);
-    if (rc != 0u) {
-        /* Fail-safe rollback: never block recording if Wave5 validator rejects params */
+    if (rc != 0u && crop_applied) {
+        /* Two-stage fail-safe rollback: first drop crop while preserving custom bitrate */
+        *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_TOP)   = orig_ct;
+        *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_BOT)   = orig_cb;
+        *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_LEFT)  = orig_cl;
+        *(uint32_t *)(p + Z502_VPU_OFF_CONF_WIN_RIGHT) = orig_cr;
+        rc = VBR_STOCK_CHECK(pop);
+    }
+    if (rc != 0u && mode != Z502_VBR_STOCK) {
+        /* Second stage: restore stock bitrate so recording can never be blocked */
         *(uint32_t *)(p + Z502_VPU_OFF_BITRATE) = orig_br;
-        if (crop_applied) {
-            *(uint32_t *)(p + 0xB8u) = orig_cf;
-            *(uint32_t *)(p + 0xBCu) = orig_cl;
-            *(uint32_t *)(p + 0xC0u) = orig_cr;
-            *(uint32_t *)(p + 0xC4u) = orig_ct;
-            *(uint32_t *)(p + 0xC8u) = orig_cb;
-        }
         rc = VBR_STOCK_CHECK(pop);
     }
     return rc;

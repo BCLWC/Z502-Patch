@@ -21,13 +21,25 @@ static u32 persist_get_cell(volatile u32 *cell, u32 shift, u32 mask, u32 default
 }
 
 static void persist_set_cell(volatile u32 *cell, u32 shift, u32 mask, u32 val) {
+#if defined(__aarch64__)
+    u32 old, next, status;
+    do {
+        __asm__ volatile("ldaxr %w0, [%1]" : "=&r"(old) : "r"(cell) : "memory");
+        u16 payload = (u16)Z502_PERSIST_MAGIC_VAL;
+        (void)z502_persist_decode_word(old, &payload);
+        payload = (u16)(((u32)payload & ~(mask << shift)) | ((val & mask) << shift));
+        payload = (u16)(((u32)payload & ~(u32)Z502_PERSIST_MAGIC_MASK) | Z502_PERSIST_MAGIC_VAL);
+        next = z502_persist_encode_word(old, payload);
+        __asm__ volatile("stlxr %w0, %w1, [%2]" : "=&r"(status) : "r"(next), "r"(cell) : "memory");
+    } while (status != 0u);
+#else
     u32 old = *cell;
     u16 payload = (u16)Z502_PERSIST_MAGIC_VAL;
     (void)z502_persist_decode_word(old, &payload);
     payload = (u16)(((u32)payload & ~(mask << shift)) | ((val & mask) << shift));
     payload = (u16)(((u32)payload & ~(u32)Z502_PERSIST_MAGIC_MASK) | Z502_PERSIST_MAGIC_VAL);
     *cell = z502_persist_encode_word(old, payload);
-    __asm__ volatile("dmb ishst" ::: "memory");
+#endif
 }
 
 u32 z502_persist_crc8_16(u32 payload) {

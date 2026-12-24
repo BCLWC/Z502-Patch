@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unicorn tests for Z50II C1.03 static shutter_sound + Named SD Card WAV directory scanner.
+r"""Unicorn tests for Z50II C1.03 static shutter_sound + Named SD Card WAV directory scanner.
 
 Verifies:
   0. Pure-RO payload (.data == 0, .bss == 0) and clean zplugin replay.

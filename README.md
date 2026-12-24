@@ -19,7 +19,7 @@
 | **Still-Photo Custom True Image Area** (`photo_crop`, *experimental standalone*) | `Photo Shooting Menu (0x01A -> 0x0BC)` (standalone `photo_crop` preset only; removed from `combo` in `v1.12.1-c103`) | Experimental ISP crop override (`XPan 65:24` / `2.39:1` / `4:5`). Removed from `combo` pending further camera research so stock still shooting stays 100% untouched. | **Experimental (standalone preset only; removed from default `combo`)** |
 | **Smooth Battery Percentage & Voltage HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the 5-bar battery icon across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Percent (%)`** (`85%`, `100%`) or live **`Voltage (V)`** (`7.8V`), with dark/light/warm theme & `<6.5V` red alert. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Upstream v18 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
 | **Live Lens Focal Length & Focus Distance HUD** (`lens_hud`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery HUD` | Displays live lens focal length (`50mm`, `16.5mm`) and focus distance (`0.35m`, `2.4m`, `INF`) from C1.03 shooting info RAM (`0x0A03413BB8`) via native `view 0x3B` HUD (`0x40428B74`). Persisted in `Word3 (0x0F2C)` bits `9..10`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
-| **True Video Aspect Crop + Black Viewfinder Mask** (`frame_guides`) | `Video Recording Menu (0x105 -> 0x114)` directly under `Video Bitrate` | Bilingual **`Video Aspect Crop`** menu (`Off` / `9:16 Vertical` / `2.39:1 Cinema` / `2.35:1 Scope` / `1:1 Square` / `4:5 Portrait`). Draws solid black letterbox/pillarbox mask bars + 1 px inner border on LCD & EVF (`0x4042B088`), sets hardware H.264 SPS `frameCrop` (`pop+0xB8..0xC8`), and updates MP4/MOV Track-1 `tkhd` display width/height (`x19+0x518/+0x51C`). Persisted in `Word3 (0x0F2C)` bits `6..8`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
+| **True Video Aspect Crop + Black Viewfinder Mask** (`frame_guides`) | `Video Recording Menu (0x105 -> 0x114)` directly under `Video Bitrate` | Bilingual **`Video Aspect Crop`** menu (`Off` / `9:16 Vertical` / `2.39:1 Cinema` / `2.35:1 Scope` / `1:1 Square` / `4:5 Portrait`). Draws solid black letterbox/pillarbox mask bars + 1 px inner border strictly in **Video Live View** (`views 0x17/0x18`, never blacking out Photo mode), sets Wave521C hardware bitstream `confWin` (`pop+0xD0..0xDC` → regs `0x134`/`0x138`) for **both H.265 & H.264**, and syncs MP4/MOV Track-1 `tkhd` display width/height (`x19+0x518/+0x51C`). Persisted in `Word3 (0x0F2C)` bits `6..8`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
 | **On-Camera Real Shutter Count** (`fwver`) | `Setup Menu -> Firmware version (0x2EB)` | Calls Nikon's native EXIF `0x00A7` getter (`0x40E9190C(0x4905)`) to display total shutter releases (`[CF] Z502 C1.03 Menu \| SC:12345`) directly on the Firmware Version page. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
 | **EXPEED 7 AI Subject-Detection Model Hot-Switch** (`ai_models`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `AF/MF subject detection options` | Two bilingual menus: **`Bird AF Model`** (`Stock` / `Optimized V4` / `V3` / `V2` / `V3 CAL`) + **`Other AF Models`** (`Stock` / `All optimized` / `Animal only` / `Airplane only` / `People + Vehicle`). Streams user-supplied `Z8M1`/raw `PCNNP` weights from `A:\AI_MODELS\` (or `A:\`) with CRC32 whitelist, `MTX_IPUSVC` lock, instant ROM rollback & `0x0F20` persistence (**0 bundled weights**). | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
 | **Multi-Face Priority AF & On-Camera VIP Face Registration** (`face_priority`, *experimental standalone*) | `Photo Shooting Menu (0x01A -> 0x0BC)` (standalone `face_priority` preset only; removed from `combo` in `v1.9.4-c103`) | **`Face Priority`** (`Off` / `Leftmost` / `Rightmost` / `Largest` / **`VIP Face`**) + **`VIP Face Enroll`** (`Z8L5` + `Z8FA` INT8 Re-ID). Paused from `combo` pending higher-res CV frame research so Nikon's native arrow-key face switching remains 100% unencumbered. | **Experimental (standalone preset only; removed from default `combo`)** |
@@ -29,12 +29,13 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.12.1-c103`)
+## Prebuilt Releases (Latest: `v1.12.2-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md) (Latest — Clean 9-in-1: Experimental `photo_crop` Removed from `combo`)**:
-  - `Z50II-C103-combo.zplugin` (`127,030 B`): Clean 9-in-1 with True Video Aspect Crop, Lens Focal/Distance HUD, On-Camera Shutter Count, and zero-hitch instant boot (13 bilingual menus, 27 hooks, 0 missing ZH_CN glyphs).
+- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md) (Latest — Deep Audit & Hardening Release, Clean 9-in-1)**:
+  - `Z50II-C103-combo.zplugin` (`128,596 B`): Fixes Wave521C H.265/H.264 hardware `confWin` crop (`pop+0xD0..0xDC`), eliminates `0x2EB` vs `ai_other` slot collision (dedicated slots `294/295`), upgrades Gyroflow `.MOV/.MP4` embedder to `DCACHE_CIVAC` + 64-bit streaming box parser (unlimited clip length & EOF `moov`), limits black mask to Video Live View, adds atomic `ldaxr/stlxr` persistence & ZH→EN hot-switch fix (**16/16 Unicorn tests passing**).
+- **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md)**: Clean 9-in-1 with experimental `photo_crop` removed from `combo` (`Z50II-C103-combo.zplugin` `127,030 B`).
 - **[`releases/v1.12.0-c103/`](releases/v1.12.0-c103/RELEASE-README.md)**: Experimental 10-in-1 with `photo_crop` (`Z50II-C103-combo.zplugin` `131,442 B`).
 - **[`releases/v1.11.0-c103/`](releases/v1.11.0-c103/RELEASE-README.md)**: True Video Aspect Crop + Solid Black Viewfinder Mask (`Z50II-C103-combo.zplugin` `126,982 B`).
 - **[`releases/v1.10.0-c103/`](releases/v1.10.0-c103/RELEASE-README.md)**: 9-in-1 Display & Instant-Boot Upgrade (`Z50II-C103-combo.zplugin` `126,101 B`).
@@ -76,8 +77,8 @@ Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package co
    - Connect your Z50II to ZFlashKit.
    - If any plugin is currently installed, click **`Revert`** first, wait for completion, and verify status is clean (`empty`).
 4. **Flash `.zplugin`**:
-   - Select either `Z50II-C103-combo.zplugin` (3-in-1) or `Z50II-C103-shutter_sound.zplugin` (shutter sound only).
-   - Verify its SHA-256 against [`releases/v1.0.0-c103/SHA256SUMS.txt`](releases/v1.0.0-c103/SHA256SUMS.txt).
+   - Select `Z50II-C103-combo.zplugin` (9-in-1 full suite).
+   - Verify its SHA-256 against [`releases/v1.12.2-c103/SHA256SUMS.txt`](releases/v1.12.2-c103/SHA256SUMS.txt).
    - Flash via ZFlashKit and wait until write & read-back verification finishes 100%.
 5. **Disconnect & Reboot**:
    - Power off the camera, **unplug the USB cable**, and power it back on.

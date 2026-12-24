@@ -138,6 +138,12 @@ void z502_battery_pct_draw(uint32_t view_id) {
         buf[3] = (mode == Z502_BATT_MODE_VOLTAGE) ? 'V' : '%';
         buf[4] = '\0';
         HUD_TEXT_DRAW(0xCu, view_id, 2u, buf, 0x3Au);
+        if (z502_lens_hud_refresh) {
+            z502_lens_hud_refresh();
+        }
+        if (z502_frame_guides_draw) {
+            z502_frame_guides_draw(view_id);
+        }
         return;
     }
 

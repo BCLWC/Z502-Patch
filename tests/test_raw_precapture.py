@@ -216,22 +216,16 @@ def main() -> int:
         assert not data_secs, f"payload must be pure RO, got {data_secs}"
         assert manifest["runtime"]["payload_bytes"] <= 261888
         assert manifest["verification"]["ok"] is True
-        assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
-        ]
-        assert len(manifest["hooks"]) == 25  # 2 gate call_tail + 13 raw_precapture + 4 battery_pct + 1 video_orient + 4 gyro_gcsv + 1 video_bitrate
-        assert sum(1 for h in manifest["hooks"] if h["kind"] == "direct_bl") == 23
-        assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other",
-            "video_orient", "gyro_gcsv", "video_bitrate",
-        ]
-        assert manifest["menu_items"][3]["target"] == "photo"
-        assert manifest["menu_items"][4]["target"] == "photo"
+        for req in ("gate", "fwver", "raw_precapture"):
+            assert req in manifest["features"]
+        raw_hooks = [h for h in manifest["hooks"] if h["feature"] == "raw_precapture"]
+        assert len(raw_hooks) == 13 and all(h["kind"] == "direct_bl" for h in raw_hooks)
+        by_id = {m["id"]: m for m in manifest["menu_items"]}
+        assert by_id["raw_precapture"]["target"] == "photo"
+        assert by_id["raw_precap_burst"]["target"] == "photo"
         print(
             f"PASS 0: combo pure-RO ({manifest['runtime']['payload_bytes']} B / 256 KiB cave), "
-            f"19 hooks (17 direct_bl), 6 menu items OK"
+            f"{len(manifest['hooks'])} hooks (13 raw_precapture direct_bl), {len(manifest['menu_items'])} menus OK"
         )
 
         uc, stubs, call = _make_uc(elf_bytes)

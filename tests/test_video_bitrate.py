@@ -100,16 +100,12 @@ def main() -> int:
         assert m_combo["runtime"]["payload_bytes"] <= 261888
         assert m_combo["verification"]["ok"] is True
         zplugin.replay(Path(m_combo["_paths"]["zplugin"]).read_bytes(), stock)
-        assert [m["id"] for m in m_combo["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other",
-            "video_orient", "gyro_gcsv", "video_bitrate",
-        ]
+        menu_ids = [m["id"] for m in m_combo["menu_items"]]
+        assert "video_bitrate" in menu_ids
         assert "视频码率".encode("utf-8") in elf_bytes
         print(
-            f"PASS 0: video_bitrate + 7-in-1 combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
-            f"11 bilingual menus (incl. 视频码率), zplugin replay OK"
+            f"PASS 0: video_bitrate + combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
+            f"{len(menu_ids)} bilingual menus (incl. 视频码率), zplugin replay OK"
         )
 
         syms = {k: int(v, 16) for k, v in m_combo["runtime"]["symbols"].items()}

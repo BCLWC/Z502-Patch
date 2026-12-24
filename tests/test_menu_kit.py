@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end AArch64 Unicorn tests for Z50II native UI: z502_fwver (0x2EB) + z502_menu_kit (0x2D3->0x2D5).
+r"""End-to-end AArch64 Unicorn tests for Z50II native UI: z502_fwver (0x2EB) + z502_menu_kit (0x2D3->0x2D5).
 
 Verifies:
   0. Pure-RO payload (.data == 0, .bss == 0) + checked .data patches replayed via zplugin.
@@ -378,10 +378,10 @@ def run_tests() -> None:
     call(boot_wrapper)
     call(periodic_wrapper, 100)
 
-    # 1. z502_fwver_entry (0x2EB)
+    # 1. z502_fwver_entry (0x2EB) -> dedicated slots 294/295 (zero overlap with 250..293 menu pool)
     assert call(syms["z502_fwver_entry"], WIN_VA) == 0x1234
-    assert state["text_slots"][268] == ("CF", FW_DATA.FWVER_STYLE_BADGE)
-    assert state["text_slots"][269] == ("Z502 C1.03 Menu | SC:4321", FW_DATA.FWVER_STYLE_TEXT)
+    assert state["text_slots"][FW_DATA.FWVER_BADGE_TEXT_SLOT] == ("CF", FW_DATA.FWVER_STYLE_BADGE)
+    assert state["text_slots"][FW_DATA.FWVER_TEXT_SLOT] == ("Z502 C1.03 Menu | SC:4321", FW_DATA.FWVER_STYLE_TEXT)
     state["text_slots"].clear()
     state["is_update"] = 1
     assert call(syms["z502_fwver_entry"], WIN_VA) == 0x1234
@@ -511,7 +511,12 @@ def run_tests() -> None:
     opt_base = int(manifest["menu_items"][0]["opt_item_base"], 16)
     for i in range(6):
         assert state["text_modes"][widget_ptr(opt_base + i)] == (4, 241 + i)
-    print("PASS 4: Simplified Chinese (lang=8) UTF-8/UTF-16LE mode=4 + CJK font (face=2) verified")
+    # 4b. Hot-switch back ZH_CN -> EN without reboot: [w+0x0c] MUST restore from 4 to 3 (ASCII)
+    state["lang"] = FW_DATA.LANG_EN_INDEX
+    assert call(syms["z502_menu_cam_sounds_entry"], WIN_VA) == 0x5678
+    row_w = widget_ptr(item_ids["shutter_sound"])
+    assert struct.unpack("<I", uc.mem_read(row_w + 0x0C, 4))[0] == 3
+    print("PASS 4: Simplified Chinese (lang=8) mode=4 + CJK font + hot-switch ZH->EN mode=3 restore verified")
 
     # 5. Warm-resume boot_clear wipes all 204 B
     call(boot_wrapper)

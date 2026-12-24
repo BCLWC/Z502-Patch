@@ -559,9 +559,9 @@ static void drain_ring_to_sd(z502_gyro_ctx_t *ctx) {
 
         if (do_gcsv) {
             if (!ctx->gcsv_defer_done && !ctx->clip_bias_locked && !ctx->session_bias_valid &&
-                ctx->gcsv_defer_n < Z502_GYRO_CAL_WIN_N) {
+                ctx->gcsv_defer_n < Z502_GYRO_GCSV_DEFER_MAX) {
                 ctx->gcsv_defer[ctx->gcsv_defer_n++] = rec;
-                if (ctx->gcsv_defer_n >= Z502_GYRO_CAL_WIN_N) {
+                if (ctx->clip_bias_locked || ctx->gcsv_defer_n >= Z502_GYRO_GCSV_DEFER_MAX) {
                     flush_gcsv_deferred(ctx);
                 }
             } else {

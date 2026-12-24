@@ -29,6 +29,7 @@ extern uint32_t z502_frame_guides_crop_dims(uint32_t pic_w, uint32_t pic_h,
                                             uint32_t *out_left, uint32_t *out_right,
                                             uint32_t *out_top, uint32_t *out_bot)
     __attribute__((weak));
+extern uint32_t z502_video_bitrate_check_param(void *pop) __attribute__((weak));
 
 /* Standard ISO 14496-12 / QuickTime 3x3 Big-Endian display matrices (36 B each):
  *   [a, b, u, c, d, v, x, y, w] with 1.0 = 0x00010000, -1.0 = 0xFFFF0000, w = 0x40000000 */
@@ -105,9 +106,11 @@ void *z502_video_orient_tkhd_matrix(void *dst, const void *src, uint32_t len) {
     const void *chosen = src;
     if (len == 36u && z502_gate_allows_features()) {
         chosen = (const void *)select_matrix(src);
-        /* Also apply Video Aspect Crop to Track-1 tkhd display width/height
-         * (at x19+0x518 / x19+0x51C where dst == x19+0x12C, verified 0x40CF1E80) */
-        if (z502_frame_guides_crop_dims && (uintptr_t)dst >= 0x0A00000000ull) {
+        /* Sync Track-1 tkhd display width/height (x19+0x518/+0x51C where dst==x19+0x12C)
+         * ONLY when Wave5 bitstream confWin cropping (video_bitrate) is also linked so
+         * tkhd never squashes an uncropped bitstream in standalone builds. */
+        if (z502_frame_guides_crop_dims && z502_video_bitrate_check_param &&
+            (uintptr_t)dst >= 0x0A00000000ull) {
             uint8_t *x19 = (uint8_t *)dst - 0x12Cu;
             uint32_t raw_w = *(const uint32_t *)(x19 + 0x518u);
             uint32_t raw_h = *(const uint32_t *)(x19 + 0x51Cu);

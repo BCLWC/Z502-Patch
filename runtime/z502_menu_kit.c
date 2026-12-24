@@ -143,6 +143,8 @@ static void bind_widget_text(void *w, uint32_t slot, uint32_t force_redraw) {
         fw_ui_widget_set_text_mode(w, 4u, 0u);
         fw_ui_widget_set_text_mode(w, 4u, slot);
     } else {
+        /* Restore ASCII mode 3 cleanly if user hot-switched language ZH_CN -> EN */
+        *(volatile uint32_t *)((uint8_t *)w + 0x0cu) = 3u;
         if (force_redraw) {
             fw_ui_text_bind(w, 0u);
         }

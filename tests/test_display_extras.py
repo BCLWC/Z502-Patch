@@ -204,21 +204,24 @@ def main() -> None:
     assert rect_calls[2] == (246, 38, 247, 444, 0x3A), rect_calls
     assert rect_calls[3] == (473, 38, 474, 444, 0x3A), rect_calls
 
-    # Mode 2 (2.39:1 Cinema) on LCD Photo (0x15: 0..720, 0..480 -> gh=300 -> y=90..390)
+    # Mode 2 (2.39:1 Cinema) on Photo LCD/EVF (0x15/0x16) -> MUST NOT draw black bars!
     call("z502_frame_guides_menu_pick", 2)
     rect_calls.clear()
     flush_calls.clear()
     call("z502_frame_guides_draw", 0x15)
-    assert len(rect_calls) == 4, rect_calls
-    assert rect_calls[0] == (0, 0, 720, 90, 0x00), rect_calls
-    assert rect_calls[1] == (0, 390, 720, 480, 0x00), rect_calls
-    assert rect_calls[2] == (0, 90, 720, 91, 0x3A), rect_calls
-    assert rect_calls[3] == (0, 389, 720, 390, 0x3A), rect_calls
+    call("z502_frame_guides_draw", 0x16)
+    assert len(rect_calls) == 0 and len(flush_calls) == 0, (rect_calls, flush_calls)
+
+    # Mode 2 (2.39:1 Cinema) on LCD Video (0x17: 0..720, 38..444 -> gh=300 -> y=91..391 -> aligned 90..390)
+    call("z502_frame_guides_draw", 0x17)
+    assert len(rect_calls) == 4 and flush_calls == [0], (rect_calls, flush_calls)
+    assert rect_calls[0][4] == 0x00 and rect_calls[1][4] == 0x00
+    assert rect_calls[2][4] == 0x3A and rect_calls[3][4] == 0x3A
 
     # Info display screen (theme == 2) -> must NOT draw!
     uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x02")
     rect_calls.clear()
-    call("z502_frame_guides_draw", 0x15)
+    call("z502_frame_guides_draw", 0x17)
     assert len(rect_calls) == 0
 
     # Rec-frame flush hook (view 0x01) on EVF -> draws black masks + borders then flushes EVF (1)
@@ -229,33 +232,46 @@ def main() -> None:
     assert len(rect_calls) == 4 and flush_calls == [1], (rect_calls, flush_calls)
     assert rect_calls[0][0] == 58 and rect_calls[0][2] == 664 and rect_calls[0][4] == 0x00, rect_calls
 
-    # Verify true video crop math (3840x2160 -> 3840x1604/1608 for 2.39:1, 1216x2160 for 9:16)
-    out_va = 0x0A03700000
-    call("z502_frame_guides_menu_pick", 2)  # 2.39:1
-    uc.reg_write(UC_ARM64_REG_SP, STACK_VA)
-    uc.reg_write(UC_ARM64_REG_LR, SENTINEL)
-    # test via H.264 CheckEncOpenParam & tkhd display size directly!
-    # Stub VPU_CHECK_ENC_PARAM (0x40C414B8) & MUX_MEMCPY (0x40CE61F8) to return 0
+    # Verify Wave521C confWin (pop+0xD0..0xDC) for BOTH H.265 (fmt=0xC) AND H.264 (fmt=0x0)
+    # without ever touching CODA9 pop+0xB8..0xC8!
     for a in (FW_FN.VPU_CHECK_ENC_OPEN_PARAM, FW_FN.MUX_MEMCPY):
         uc.mem_write(a, struct.pack("<II", 0xD2800000, 0xD65F03C0))  # mov x0, #0; ret
     pop_va = 0x0A03710000
-    uc.mem_write(pop_va, b"\x00" * 0x100)
-    uc.mem_write(pop_va + 0x0C, struct.pack("<I", 0))         # fmt = H.264
-    uc.mem_write(pop_va + 0x14, struct.pack("<II", 3840, 2160))
-    uc.mem_write(pop_va + 0x20, struct.pack("<I", 30))        # fps (Z502_VPU_OFF_FRAMERATE)
-    uc.mem_write(pop_va + 0x90, struct.pack("<I", 100000000)) # bitrate 100 Mbps (Z502_VPU_OFF_BITRATE)
-    assert call("z502_video_bitrate_check_param", pop_va) == 0
-    cf, cl, cr, ct, cb = struct.unpack("<5I", uc.mem_read(pop_va + 0xB8, 20))
-    assert cf == 1 and cl == 0 and cr == 0 and ct == 278 and cb == 278, (cf, cl, cr, ct, cb)
 
-    # Verify tkhd display width/height update (x19+0x518/+0x51C when dst = x19+0x12C)
+    # 3a. H.265 4K 2.39:1 -> confWinTop=278, confWinBot=278, left=0, right=0; 0xB8..0xC8 untouched!
+    call("z502_frame_guides_menu_pick", 2)  # 2.39:1
+    uc.mem_write(pop_va, b"\x00" * 0x100)
+    uc.mem_write(pop_va + 0x0C, struct.pack("<I", 0x0C))      # fmt = H.265 / HEVC
+    uc.mem_write(pop_va + 0x14, struct.pack("<II", 3840, 2160))
+    uc.mem_write(pop_va + 0x24, struct.pack("<I", 30))
+    uc.mem_write(pop_va + 0x90, struct.pack("<I", 100000000))
+    uc.mem_write(pop_va + 0xC0, struct.pack("<I", 2))         # Wave5 decodingRefreshType sentinel
+    assert call("z502_video_bitrate_check_param", pop_va) == 0
+    assert struct.unpack("<5I", uc.mem_read(pop_va + 0xB8, 20)) == (0, 0, 2, 0, 0)
+    ct, cb, cl, cr = struct.unpack("<4I", uc.mem_read(pop_va + 0xD0, 16))
+    assert (ct, cb, cl, cr) == (278, 278, 0, 0), (ct, cb, cl, cr)
+
+    # 3b. H.264 1080p 9:16 (cw = (1080*9//16)&~3 = 604 -> dx=1316 -> left/right=658) + stock orig_bot=8
+    call("z502_frame_guides_menu_pick", 1)  # 9:16
+    uc.mem_write(pop_va, b"\x00" * 0x100)
+    uc.mem_write(pop_va + 0x0C, struct.pack("<I", 0x00))      # fmt = H.264 / AVC
+    uc.mem_write(pop_va + 0x14, struct.pack("<II", 1920, 1080))
+    uc.mem_write(pop_va + 0x24, struct.pack("<I", 30))
+    uc.mem_write(pop_va + 0x90, struct.pack("<I", 50000000))
+    uc.mem_write(pop_va + 0xD4, struct.pack("<I", 8))         # stock 1088-1080 alignment bot=8
+    assert call("z502_video_bitrate_check_param", pop_va) == 0
+    ct, cb, cl, cr = struct.unpack("<4I", uc.mem_read(pop_va + 0xD0, 16))
+    assert (ct, cb, cl, cr) == (0, 8, 658, 658), (ct, cb, cl, cr)
+
+    # 3c. Verify tkhd display width/height sync (x19+0x518/+0x51C when dst = x19+0x12C)
+    call("z502_frame_guides_menu_pick", 2)  # 2.39:1
     x19_va = 0x0A03720000
     uc.mem_write(x19_va, b"\x00" * 0x600)
     uc.mem_write(x19_va + 0x518, struct.pack("<II", 3840 << 16, 2160 << 16))
     call("z502_video_orient_tkhd_matrix", x19_va + 0x12C, x19_va + 0x400, 36)
     tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
     assert (tw >> 16, th >> 16) == (3840, 1604), (tw >> 16, th >> 16)
-    print("PASS 3: Video Aspect Crop (Black Mask + H.264 SPS frameCrop + MP4/MOV tkhd 3840x1604) OK")
+    print("PASS 3: Video Aspect Crop (Video-only Mask + Wave5 H.265/H.264 confWin + tkhd 3840x1604) OK")
 
     print("\nALL DISPLAY EXTRAS TESTS PASSED!")
 

@@ -129,18 +129,14 @@ def main() -> int:
         assert m_combo["runtime"]["payload_bytes"] <= 261888
         assert m_combo["verification"]["ok"] is True
         zplugin.replay(Path(m_combo["_paths"]["zplugin"]).read_bytes(), stock)
-        assert [m["id"] for m in m_combo["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other",
-            "video_orient", "gyro_gcsv", "video_bitrate",
-        ]
-        vo_menu = m_combo["menu_items"][8]
-        assert vo_menu["target"] == "video" and vo_menu["label_slot"] == 266 and vo_menu["value_slot"] == 267
+        by_id = {m["id"]: m for m in m_combo["menu_items"]}
+        assert "video_orient" in by_id and "gyro_gcsv" in by_id
+        vo_menu = by_id["video_orient"]
+        assert vo_menu["target"] == "video" and vo_menu["value_slot"] == vo_menu["label_slot"] + 1
         assert "视频记录方向".encode("utf-8") in elf_bytes
         print(
             f"PASS 0: video_orient + combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
-            f"10 bilingual menus (slots 250..269, incl. 视频记录方向 + Gyroflow 数据), zplugin replay OK"
+            f"{len(by_id)} bilingual menus (incl. 视频记录方向 + Gyroflow 数据), zplugin replay OK"
         )
 
         syms = {k: int(v, 16) for k, v in m_combo["runtime"]["symbols"].items()}

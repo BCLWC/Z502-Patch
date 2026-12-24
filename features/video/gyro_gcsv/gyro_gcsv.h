@@ -44,6 +44,7 @@
 /* Auto zero-drift calibration constants (0.5 s = 100 samples @ 200 Hz) */
 #define Z502_GYRO_CAL_WIN_N       100u        /* 0.5 s window */
 #define Z502_GYRO_CAL_MAX_WINS    4u          /* inspect up to first 2.0 s of clip */
+#define Z502_GYRO_GCSV_DEFER_MAX  (Z502_GYRO_CAL_WIN_N * Z502_GYRO_CAL_MAX_WINS) /* 2.0 s full-cal defer */
 #define Z502_GYRO_STILL_VAR_LSB2  17161LL     /* (2.0 dps * 65.5 LSB/dps)^2 */
 #define Z502_GYRO_QUIET_VAR_LSB2  68644LL     /* (4.0 dps * 65.5 LSB/dps)^2 fallback cap */
 #define Z502_GYRO_AGREE_MDPS      3000        /* 3.0 dps pan-rejection band vs session bias */
@@ -113,10 +114,10 @@ typedef struct {
     int64_t           cal_best_var;
     uint32_t          cal_have_best;
 
-    /* Deferred 0.5 s initial buffer for .gcsv bias subtraction on clip #1 */
+    /* Deferred 2.0 s initial buffer so .gcsv waits for finalized zero-drift bias */
     uint32_t          gcsv_defer_n;
     uint32_t          gcsv_defer_done;
-    z502_gyr_rec_t    gcsv_defer[Z502_GYRO_CAL_WIN_N];
+    z502_gyr_rec_t    gcsv_defer[Z502_GYRO_GCSV_DEFER_MAX];
 
     char              gcsv_path[Z502_GYRO_PATH_MAX];
     char              gyr_path[Z502_GYRO_PATH_MAX];

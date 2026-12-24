@@ -18,10 +18,10 @@
 #  define Z502_FWVER_STATIC_TAG "Z502 C1.03 Static"
 #endif
 
-/* Dynamic text slots reserved strictly below z502_menu_kit (270..299) and well
- * above stock fwver_entry's 0..24 range (and spare RAM slots 192..195). */
-#define Z502_FWVER_SLOT_BADGE 268u
-#define Z502_FWVER_SLOT_TEXT  269u
+/* Dynamic text slots dedicated to 0x2EB (strictly above z502_menu_kit's
+ * 240..293 pool and below gyro/face/battery 296..299 — zero collisions). */
+#define Z502_FWVER_SLOT_BADGE FW_FWVER_BADGE_TEXT_SLOT
+#define Z502_FWVER_SLOT_TEXT  FW_FWVER_TEXT_SLOT
 
 typedef uint32_t (*z502_cam_info_get_fn)(uint32_t id);
 

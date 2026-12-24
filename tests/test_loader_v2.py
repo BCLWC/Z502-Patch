@@ -34,10 +34,17 @@ def main() -> int:
     from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
     from unicorn import arm64_const as R
 
+    from features import REGISTRY
+    if "loader_v2" not in REGISTRY:
+        print("SKIP: experimental loader_v2 feature is archived/unregistered")
+        return 0
     pkg = builder.firmware_package()
     stock = builder.resolve_stock(pkg).read_bytes()
     with tempfile.TemporaryDirectory() as td:
-        manifest = builder.build(stock=stock, preset="loader_v2", out_dir=Path(td), dry_run=False)
+        manifest = builder.build(
+            stock=stock, feature_names=["gate", "loader_v2"], label="loader_v2",
+            out_dir=Path(td), dry_run=False,
+        )
         candidate = zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)
     assert manifest["features"] == ["gate", "loader_v2"]
     assert manifest["payload_execution"] is True

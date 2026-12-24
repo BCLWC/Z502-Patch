@@ -16,6 +16,7 @@
 #include "gyro_gcsv.h"
 
 typedef void    (*emb_dcache_clean_fn)(const void *va, uint64_t len);
+typedef void    (*emb_dcache_civac_fn)(const void *va, uint64_t len);
 typedef int32_t (*emb_file_open_fn)(const char *path, uint32_t flags, uint32_t mode);
 typedef int32_t (*emb_file_read_fn)(int32_t fd, void *dst, uint32_t bytes, uint32_t *actual);
 typedef int32_t (*emb_file_write_fn)(int32_t fd, const void *src, uint32_t bytes, uint32_t *actual);
@@ -23,6 +24,7 @@ typedef int32_t (*emb_file_seek64_fn)(int32_t fd, int64_t off, uint32_t whence, 
 typedef int32_t (*emb_file_close_fn)(int32_t fd);
 
 #define EMB_DCACHE_CLEAN ((emb_dcache_clean_fn)(uintptr_t)FW_FN_DCACHE_CLEAN)
+#define EMB_DCACHE_CIVAC ((emb_dcache_civac_fn)(uintptr_t)FW_FN_DCACHE_CIVAC)
 #define EMB_FILE_OPEN    ((emb_file_open_fn)(uintptr_t)FW_FN_FILE_OPEN)
 #define EMB_FILE_READ    ((emb_file_read_fn)(uintptr_t)FW_FN_FILE_READ)
 #define EMB_FILE_WRITE   ((emb_file_write_fn)(uintptr_t)FW_FN_FILE_WRITE)
@@ -117,6 +119,10 @@ static uint32_t rd_be32(const uint8_t *p) {
            ((uint32_t)p[2] << 8)  |  (uint32_t)p[3];
 }
 
+static uint64_t rd_be64(const uint8_t *p) {
+    return ((uint64_t)rd_be32(p) << 32) | (uint64_t)rd_be32(p + 4u);
+}
+
 static uint8_t *wr_be32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)(v >> 24);
     p[1] = (uint8_t)(v >> 16);
@@ -177,7 +183,7 @@ static void pb_close(uint8_t *body, uint8_t *end) {
     body[-1] = (uint8_t)(len >> 7);
 }
 
-/* ---- Stock MOV/MP4 header parser (reads only first 4 KiB!) ---- */
+/* ---- Streaming 64-bit MOV/MP4 box parser (supports >4 GB clips, huge stsz, EOF moov!) ---- */
 
 typedef struct {
     uint32_t movie_ts;
@@ -190,18 +196,67 @@ typedef struct {
     uint32_t nf;
 } mov_info_t;
 
-static int find_box_in(const uint8_t *buf, uint32_t from, uint32_t to,
-                       uint32_t want, uint32_t *out_off, uint32_t *out_sz) {
-    uint32_t at = from;
-    while (at + 8u <= to) {
-        uint32_t sz = rd_be32(buf + at);
-        uint32_t ty = rd_be32(buf + at + 4u);
-        if (sz < 8u || sz > (to - at)) {
+static int read_at(int32_t fd, uint64_t off, uint8_t *buf, uint32_t len) {
+    if (len == 0u || len > Z502_GYRO_IO_BUF_SIZE) {
+        return 0;
+    }
+    int64_t pos = 0;
+    if (EMB_FILE_SEEK64(fd, (int64_t)off, 0u /* SEEK_SET */, &pos) == 0) {
+        return 0;
+    }
+    uint32_t actual = 0u;
+    uint32_t clen = (len + 63u) & ~63u;
+    if (clen > Z502_GYRO_IO_BUF_SIZE) {
+        clen = Z502_GYRO_IO_BUF_SIZE;
+    }
+    EMB_DCACHE_CIVAC(buf, (uint64_t)clen);
+    int32_t rc = EMB_FILE_READ(fd, buf, len, &actual);
+    EMB_DCACHE_CIVAC(buf, (uint64_t)clen);
+    return (rc >= 0 && actual == len) ? 1 : 0;
+}
+
+static int read_box_hdr(int32_t fd, uint64_t at, uint64_t lim, uint8_t *buf,
+                        uint32_t *out_ty, uint64_t *out_hdr_sz, uint64_t *out_box_sz) {
+    if (at + 8ull > lim) {
+        return 0;
+    }
+    if (!read_at(fd, at, buf, 8u)) {
+        return 0;
+    }
+    uint32_t sz32 = rd_be32(buf);
+    uint32_t ty = rd_be32(buf + 4u);
+    uint64_t hdr = 8ull;
+    uint64_t sz = (uint64_t)sz32;
+    if (sz32 == 1u) {
+        if (at + 16ull > lim || !read_at(fd, at + 8ull, buf, 8u)) {
+            return 0;
+        }
+        hdr = 16ull;
+        sz = rd_be64(buf);
+    } else if (sz32 == 0u) {
+        sz = lim - at;
+    }
+    if (sz < hdr || sz > (lim - at)) {
+        return 0;
+    }
+    *out_ty = ty;
+    *out_hdr_sz = hdr;
+    *out_box_sz = sz;
+    return 1;
+}
+
+static int find_box_file(int32_t fd, uint64_t from, uint64_t to, uint8_t *buf,
+                         uint32_t want, uint64_t *out_pay_off, uint64_t *out_pay_sz) {
+    uint64_t at = from;
+    for (uint32_t iter = 0u; iter < 64u && at + 8ull <= to; iter++) {
+        uint32_t ty = 0u;
+        uint64_t hdr = 0ull, sz = 0ull;
+        if (!read_box_hdr(fd, at, to, buf, &ty, &hdr, &sz)) {
             return 0;
         }
         if (ty == want) {
-            *out_off = at;
-            *out_sz = sz;
+            *out_pay_off = at + hdr;
+            *out_pay_sz = sz - hdr;
             return 1;
         }
         at += sz;
@@ -209,7 +264,7 @@ static int find_box_in(const uint8_t *buf, uint32_t from, uint32_t to,
     return 0;
 }
 
-static int parse_stock_mov_hdr(const uint8_t *buf, uint32_t len, mov_info_t *info) {
+static int parse_stock_mov_hdr(int32_t fd, uint64_t eof_off, uint8_t *buf, mov_info_t *info) {
     info->movie_ts = 0u;
     info->movie_dur = 0u;
     info->next_tid = 0u;
@@ -219,70 +274,91 @@ static int parse_stock_mov_hdr(const uint8_t *buf, uint32_t len, mov_info_t *inf
     info->vdelta = 0u;
     info->nf = 0u;
 
-    if (len < 32u) {
+    if (eof_off < 64ull) {
         return 0;
     }
-    uint32_t ftyp_sz = rd_be32(buf);
-    if (rd_be32(buf + 4u) != FOURCC('f', 't', 'y', 'p') || ftyp_sz < 16u || ftyp_sz + 16u > len) {
+    /* Verify ftyp first, then walk top-level boxes to locate moov (before or after mdat!) */
+    uint32_t ty0 = 0u;
+    uint64_t hdr0 = 0ull, sz0 = 0ull;
+    if (!read_box_hdr(fd, 0ull, eof_off, buf, &ty0, &hdr0, &sz0) ||
+        ty0 != FOURCC('f', 't', 'y', 'p')) {
         return 0;
     }
-    if (rd_be32(buf + ftyp_sz + 4u) != FOURCC('m', 'o', 'o', 'v')) {
+    uint64_t moov_off = 0ull, moov_sz = 0ull;
+    if (!find_box_file(fd, sz0, eof_off, buf, FOURCC('m', 'o', 'o', 'v'), &moov_off, &moov_sz)) {
         return 0;
     }
 
-    /* Walk moov children that fit inside the first 4 KiB (mvhd + vide trak precede huge udta) */
-    uint32_t at = ftyp_sz + 8u;
-    while (at + 8u <= len) {
-        uint32_t sz = rd_be32(buf + at);
-        uint32_t ty = rd_be32(buf + at + 4u);
-        if (sz < 8u || sz > (len - at)) {
-            break; /* e.g. udta extends beyond 4 KiB — done! */
+    uint64_t moov_end = moov_off + moov_sz;
+    uint64_t at = moov_off;
+    for (uint32_t iter = 0u; iter < 64u && at + 8ull <= moov_end; iter++) {
+        uint32_t ty = 0u;
+        uint64_t hdr = 0ull, sz = 0ull;
+        if (!read_box_hdr(fd, at, moov_end, buf, &ty, &hdr, &sz)) {
+            break;
         }
-        if (ty == FOURCC('m', 'v', 'h', 'd') && sz >= 108u) {
-            uint8_t ver = buf[at + 8u];
-            if (ver == 0u) {
-                info->movie_ts = rd_be32(buf + at + 20u);
-                info->movie_dur = rd_be32(buf + at + 24u);
-                info->next_tid = rd_be32(buf + at + 104u);
-            } else if (ver == 1u && sz >= 120u) {
-                info->movie_ts = rd_be32(buf + at + 28u);
-                info->movie_dur = rd_be32(buf + at + 36u);
-                info->next_tid = rd_be32(buf + at + 116u);
+        uint64_t pay = at + hdr;
+        uint64_t psz = sz - hdr;
+
+        if (ty == FOURCC('m', 'v', 'h', 'd') && psz >= 100ull) {
+            uint32_t rlen = (psz >= 112ull) ? 112u : 100u;
+            if (read_at(fd, pay, buf, rlen)) {
+                uint8_t ver = buf[0];
+                if (ver == 0u) {
+                    info->movie_ts = rd_be32(buf + 12u);
+                    info->movie_dur = rd_be32(buf + 16u);
+                    info->next_tid = rd_be32(buf + 96u);
+                } else if (ver == 1u && rlen >= 112u) {
+                    info->movie_ts = rd_be32(buf + 20u);
+                    info->movie_dur = rd_be32(buf + 28u);
+                    info->next_tid = rd_be32(buf + 108u);
+                }
             }
         } else if (ty == FOURCC('t', 'r', 'a', 'k') && info->nf == 0u) {
-            uint32_t md_o, md_s, hd_o, hd_s;
-            if (find_box_in(buf, at + 8u, at + sz, FOURCC('m', 'd', 'i', 'a'), &md_o, &md_s) &&
-                find_box_in(buf, md_o + 8u, md_o + md_s, FOURCC('h', 'd', 'l', 'r'), &hd_o, &hd_s) &&
-                hd_s >= 20u && rd_be32(buf + hd_o + 16u) == FOURCC('v', 'i', 'd', 'e')) {
-                uint32_t o, s, st_o, st_s;
-                if (find_box_in(buf, at + 8u, at + sz, FOURCC('t', 'k', 'h', 'd'), &o, &s) && s >= 92u) {
-                    uint32_t wo = (buf[o + 8u] == 1u) ? (o + 96u) : (o + 84u);
-                    if (wo + 8u <= o + s) {
-                        uint32_t w = rd_be32(buf + wo) >> 16;
-                        uint32_t h = rd_be32(buf + wo + 4u) >> 16;
-                        if (w >= 640u && w <= 8192u && h >= 360u && h <= 8192u) {
-                            info->width = w;
-                            info->height = h;
+            uint64_t md_o = 0ull, md_s = 0ull, hd_o = 0ull, hd_s = 0ull;
+            if (find_box_file(fd, pay, pay + psz, buf, FOURCC('m', 'd', 'i', 'a'), &md_o, &md_s) &&
+                find_box_file(fd, md_o, md_o + md_s, buf, FOURCC('h', 'd', 'l', 'r'), &hd_o, &hd_s) &&
+                hd_s >= 12ull && read_at(fd, hd_o, buf, 12u) &&
+                rd_be32(buf + 8u) == FOURCC('v', 'i', 'd', 'e')) {
+                uint64_t o = 0ull, s = 0ull, st_o = 0ull, st_s = 0ull;
+                if (find_box_file(fd, pay, pay + psz, buf, FOURCC('t', 'k', 'h', 'd'), &o, &s) &&
+                    s >= 84ull) {
+                    uint32_t rlen = (s >= 96ull) ? 96u : 84u;
+                    if (read_at(fd, o, buf, rlen)) {
+                        uint32_t wo = (buf[0] == 1u) ? 88u : 76u;
+                        if (wo + 8u <= rlen) {
+                            uint32_t w = rd_be32(buf + wo) >> 16;
+                            uint32_t h = rd_be32(buf + wo + 4u) >> 16;
+                            if (w >= 640u && w <= 8192u && h >= 360u && h <= 8192u) {
+                                info->width = w;
+                                info->height = h;
+                            }
                         }
                     }
                 }
-                if (find_box_in(buf, md_o + 8u, md_o + md_s, FOURCC('m', 'd', 'h', 'd'), &o, &s) && s >= 28u) {
-                    info->vts = (buf[o + 8u] == 1u) ? rd_be32(buf + o + 28u) : rd_be32(buf + o + 20u);
-                }
-                if (find_box_in(buf, md_o + 8u, md_o + md_s, FOURCC('m', 'i', 'n', 'f'), &o, &s) &&
-                    find_box_in(buf, o + 8u, o + s, FOURCC('s', 't', 'b', 'l'), &st_o, &st_s)) {
-                    if (find_box_in(buf, st_o + 8u, st_o + st_s, FOURCC('s', 't', 't', 's'), &o, &s) && s >= 24u) {
-                        info->vdelta = rd_be32(buf + o + 20u);
+                if (find_box_file(fd, md_o, md_o + md_s, buf, FOURCC('m', 'd', 'h', 'd'), &o, &s) &&
+                    s >= 20ull) {
+                    uint32_t rlen = (s >= 24ull) ? 24u : 20u;
+                    if (read_at(fd, o, buf, rlen)) {
+                        info->vts = (buf[0] == 1u && rlen >= 24u) ? rd_be32(buf + 20u) : rd_be32(buf + 12u);
                     }
-                    if (find_box_in(buf, st_o + 8u, st_o + st_s, FOURCC('s', 't', 's', 'z'), &o, &s) && s >= 20u) {
-                        info->nf = rd_be32(buf + o + 16u);
+                }
+                if (find_box_file(fd, md_o, md_o + md_s, buf, FOURCC('m', 'i', 'n', 'f'), &o, &s) &&
+                    find_box_file(fd, o, o + s, buf, FOURCC('s', 't', 'b', 'l'), &st_o, &st_s)) {
+                    if (find_box_file(fd, st_o, st_o + st_s, buf, FOURCC('s', 't', 't', 's'), &o, &s) &&
+                        s >= 16ull && read_at(fd, o, buf, 16u)) {
+                        info->vdelta = rd_be32(buf + 12u);
+                    }
+                    if (find_box_file(fd, st_o, st_o + st_s, buf, FOURCC('s', 't', 's', 'z'), &o, &s) &&
+                        s >= 12ull && read_at(fd, o, buf, 12u)) {
+                        info->nf = rd_be32(buf + 8u);
                     }
                 }
             }
         }
         at += sz;
     }
-    return (info->nf >= 1u && info->nf <= 200000u && info->vts > 0u &&
+    return (info->nf >= 1u && info->nf <= 500000u && info->vts > 0u &&
             info->vdelta > 0u && info->next_tid >= 2u);
 }
 
@@ -377,9 +453,9 @@ static int gyr_peek(gyr_rdr_t *r, z502_gyr_rec_t *out) {
     }
     if (r->pos + (uint32_t)sizeof(z502_gyr_rec_t) > r->len) {
         uint32_t actual = 0u;
-        EMB_DCACHE_CLEAN(r->buf, Z502_GYRO_IO_BUF_SIZE);
+        EMB_DCACHE_CIVAC(r->buf, Z502_GYRO_IO_BUF_SIZE);
         (void)EMB_FILE_READ(r->fd, r->buf, Z502_GYRO_IO_BUF_SIZE, &actual);
-        EMB_DCACHE_CLEAN(r->buf, Z502_GYRO_IO_BUF_SIZE);
+        EMB_DCACHE_CIVAC(r->buf, Z502_GYRO_IO_BUF_SIZE);
         r->pos = 0u;
         r->len = actual & ~15u;
         if (r->len < (uint32_t)sizeof(z502_gyr_rec_t)) {
@@ -500,23 +576,23 @@ static int write_all(int32_t fd, uint8_t *buf, uint32_t len) {
 }
 
 int z502_gyro_embed_mov(z502_gyro_ctx_t *ctx, int32_t mov_fd) {
-    /* 1. Read first 4 KiB of stock MOV/MP4 to parse mvhd + vide trak */
-    uint32_t got = 0u;
-    EMB_DCACHE_CLEAN(ctx->rd_buf, Z502_GYRO_IO_BUF_SIZE);
-    (void)EMB_FILE_READ(mov_fd, ctx->rd_buf, Z502_GYRO_IO_BUF_SIZE, &got);
-    EMB_DCACHE_CLEAN(ctx->rd_buf, Z502_GYRO_IO_BUF_SIZE);
-
-    mov_info_t info;
-    if (!parse_stock_mov_hdr(ctx->rd_buf, got, &info)) {
-        return 0;
-    }
-
-    /* 2. Seek to exact 64-bit EOF (never modifies any byte of stock clip!) */
+    /* 1. Determine exact 64-bit EOF first, then stream-parse mvhd + vide trak */
     int64_t eof_pos = 0;
     if (EMB_FILE_SEEK64(mov_fd, 0, 2u /* SEEK_END */, &eof_pos) == 0 || eof_pos < 0x10000) {
         return 0;
     }
     uint64_t eof_off = (uint64_t)eof_pos;
+
+    mov_info_t info;
+    if (!parse_stock_mov_hdr(mov_fd, eof_off, ctx->rd_buf, &info)) {
+        return 0;
+    }
+
+    /* 2. Seek back to exact 64-bit EOF (never modifies any byte of stock clip!) */
+    int64_t end_check = 0;
+    if (EMB_FILE_SEEK64(mov_fd, (int64_t)eof_off, 0u /* SEEK_SET */, &end_check) == 0) {
+        return 0;
+    }
 
     /* 3. Open temporary .GYR binary sample stream for reading */
     int32_t gyr_fd = EMB_FILE_OPEN(ctx->gyr_path, 0u /* O_RDONLY */, 0u);

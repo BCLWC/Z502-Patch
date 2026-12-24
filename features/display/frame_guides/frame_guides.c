@@ -1,19 +1,20 @@
-/* z502-patch — Viewfinder / Live View Aspect Ratio Frame Guides (Z50II C1.03).
+/* z502-patch — True Video Aspect Crop & Live View Masking (Z50II C1.03).
  *
  * Pure-RO freestanding AArch64 module (zero .data, zero .bss, integer-only).
  *
- * Draws crisp 2 px aspect-ratio composition guides directly onto Z50II's
- * hardware OSD overlay framebuffer via verified native APIs:
+ * Draws solid black letterbox/pillarbox mask bars (color=0x00) + 1 px crisp
+ * inner border directly onto Z50II's hardware OSD overlay framebuffer in Video
+ * Live View (views 0x17/0x18) via verified native APIs:
  *   - FW_FN_OSD_DRAW_RECT (0x4042B088): auto-routes LCD (0x403F80A0) / EVF (0x403F8848)
  *   - FW_FN_OSD_FLUSH     (0x403FF198): D-cache clean for LCD/EVF OSD surface
  *
- * Geometry matches verified C1.03 Live View image-area table (0x448C22F8 / 0x448C2398):
- *   - LCD Photo (3:2):  (0,   0) - (720, 480)
+ * Geometry matches verified C1.03 Video Live View image-area table (0x448C22F8 / 0x448C2398):
  *   - LCD Video (16:9): (0,  38) - (720, 444)
- *   - EVF Photo (3:2):  (56,  0) - (664, 480)
  *   - EVF Video (16:9): (58, 38) - (664, 442)
  *
- * Zero impact on recorded photos or video. Persisted in Word3 (0x0F2C) bits 6..8.
+ * Paired with Wave521C hardware bitstream conformance window crop (H.265 & H.264,
+ * pop+0xD0..0xDC -> regs 0x134/0x138) and Track-1 tkhd display size sync.
+ * Zero mask in Photo Mode (views 0x15/0x16). Persisted in Word3 (0x0F2C) bits 6..8.
  */
 #include "frame_guides.h"
 #include "z502_gate.h"
@@ -27,7 +28,6 @@ typedef void (*osd_flush_fn_t)(uint32_t is_evf);
 
 #define FG_BORDER_THICK 1
 #define FG_COLOR_BLACK  0x00u
-#define FG_MODE_XPAN    6u /* internal photo-only XPan 65:24 preview mask */
 
 static uint32_t fg_get_mode(void) {
     uint32_t m = z502_persist_get_field_w3(
@@ -82,14 +82,9 @@ static void fg_draw_guides_for_area(uint32_t mode, int32_t ax0, int32_t ay0,
         b0[0] = (int16_t)gx0; b0[1] = (int16_t)ay0; b0[2] = (int16_t)(gx0 + FG_BORDER_THICK); b0[3] = (int16_t)ay1;
         b1[0] = (int16_t)(gx1 - FG_BORDER_THICK); b1[1] = (int16_t)ay0; b1[2] = (int16_t)gx1; b1[3] = (int16_t)ay1;
     } else {
-        /* True letterbox black mask (2.39:1 / 2.35:1 / XPan 65:24) + 1px crisp inner border */
-        int32_t num = 235;
+        /* True letterbox black mask (2.39:1 / 2.35:1) + 1px crisp inner border */
+        int32_t num = (mode == Z502_FRAME_GUIDE_239_1) ? 239 : 235;
         int32_t den = 100;
-        if (mode == Z502_FRAME_GUIDE_239_1) {
-            num = 239; den = 100;
-        } else if (mode == FG_MODE_XPAN) {
-            num = 65; den = 24;
-        }
         int32_t gh = ((aw * den) / num) & ~1;
         if (gh >= ah - 8 || gh < 32) {
             return;
@@ -117,7 +112,8 @@ uint32_t z502_frame_guides_crop_dims(uint32_t pic_w, uint32_t pic_h,
                                      uint32_t *out_left, uint32_t *out_right,
                                      uint32_t *out_top, uint32_t *out_bot) {
     uint32_t mode = fg_get_mode();
-    if (mode == Z502_FRAME_GUIDE_OFF || pic_w < 256u || pic_h < 256u) {
+    if (mode == Z502_FRAME_GUIDE_OFF || pic_w < 256u || pic_h < 256u ||
+        (pic_w & 1u) != 0u || (pic_h & 1u) != 0u) {
         return 0u;
     }
     uint32_t cw = pic_w;
@@ -203,6 +199,11 @@ void z502_frame_guides_rec_flush_hook(uint32_t is_evf) {
 
 __attribute__((used))
 void z502_frame_guides_draw(uint32_t view_id) {
+    /* Video Aspect Crop mask applies strictly to Video Live View (0x17 LCD / 0x18 EVF);
+     * never black out Photo Live View (0x15 / 0x16) where stills remain full 3:2. */
+    if (view_id != 0x17u && view_id != 0x18u) {
+        return;
+    }
     uint32_t mode = fg_get_mode();
     if (mode == Z502_FRAME_GUIDE_OFF || !z502_gate_allows_features()) {
         return;
@@ -211,9 +212,7 @@ void z502_frame_guides_draw(uint32_t view_id) {
     if (disp == 2u) {
         return; /* Info display screen, not Live View */
     }
-    /* Views 0x15=Photo LCD, 0x16=Photo EVF, 0x17=Video LCD, 0x18=Video EVF */
-    uint32_t is_video = (view_id == 0x17u || view_id == 0x18u) ? 1u : 0u;
-    uint32_t is_evf = (disp == 1u || view_id == 0x16u || view_id == 0x18u) ? 1u : 0u;
-    fg_render_now(mode, is_video, is_evf);
+    uint32_t is_evf = (disp == 1u || view_id == 0x18u) ? 1u : 0u;
+    fg_render_now(mode, 1u, is_evf);
     OSD_FLUSH(is_evf);
 }

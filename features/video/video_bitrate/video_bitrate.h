@@ -13,11 +13,17 @@
 #define Z502_VBR_MAX    5u   /* 2.00x (max quality, safely clamped <= 600 Mbps) */
 #define Z502_VBR_COUNT  6u
 
-/* Wave5 EncOpenParam offsets (byte-verified against Z50II C1.03 @ 0x40C414B8 & 0x40C5C22C) */
-#define Z502_VPU_OFF_FORMAT     0x0Cu /* u32 bitstreamFormat: 0=H.264/AVC, 0xC=H.265/HEVC */
-#define Z502_VPU_OFF_FRAMERATE  0x24u /* u32 frameRateInfo */
-#define Z502_VPU_OFF_BITRATE    0x90u /* u32 target bitRate (bps -> W5_CMD_ENC_SEQ_RC_TARGET_RATE 0xF00) */
-#define Z502_VPU_OFF_RC_ENABLE  0x9Cu /* u32 rcEnable (1 = rate control active) */
+/* Wave521C EncOpenParam offsets (byte-verified against Z50II C1.03 @ 0x40C414B8, 0x40C584D0 & 0x40C5C22C) */
+#define Z502_VPU_OFF_FORMAT         0x0Cu /* u32 bitstreamFormat: 0=H.264/AVC, 0xC=H.265/HEVC */
+#define Z502_VPU_OFF_PIC_WIDTH      0x14u /* u32 picWidth */
+#define Z502_VPU_OFF_PIC_HEIGHT     0x18u /* u32 picHeight */
+#define Z502_VPU_OFF_FRAMERATE      0x24u /* u32 frameRateInfo */
+#define Z502_VPU_OFF_BITRATE        0x90u /* u32 target bitRate (bps -> W5_CMD_ENC_SEQ_RC_TARGET_RATE 0xF00) */
+#define Z502_VPU_OFF_RC_ENABLE      0x9Cu /* u32 rcEnable (1 = rate control active) */
+#define Z502_VPU_OFF_CONF_WIN_TOP   0xD0u /* u32 confWinTop   -> reg 0x134[15:0]  (H.265 & H.264, even px) */
+#define Z502_VPU_OFF_CONF_WIN_BOT   0xD4u /* u32 confWinBot   -> reg 0x134[31:16] (H.265 & H.264, even px) */
+#define Z502_VPU_OFF_CONF_WIN_LEFT  0xD8u /* u32 confWinLeft  -> reg 0x138[15:0]  (H.265 & H.264, even px) */
+#define Z502_VPU_OFF_CONF_WIN_RIGHT 0xDCu /* u32 confWinRight -> reg 0x138[31:16] (H.265 & H.264, even px) */
 
 /* Safety clamps: Wave5 hard cap in 0x40C41694 is 700,000,000 bps (0x29B92700) */
 #define Z502_VBR_MIN_ORIG_BPS   1000000u
