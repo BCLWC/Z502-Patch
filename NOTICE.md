@@ -31,6 +31,7 @@ Sincere thanks to the open-source researchers, authors, and community projects w
 - **[PIPA12344/z8-card-wav](https://github.com/PIPA12344/z8-card-wav)** (`GPL-3.0`): Design reference for bounded directory enumeration, strict RIFF/WAVE validation, DMA cache coherence, and 192-byte Audio Manager timing alignment.
 - **[QHXWL/zf-burst-precapture](https://github.com/QHXWL/zf-burst-precapture)**: Conceptual/format reference for TicoRAW HE CBR length calculation, preview `SubIFD` structure, and Adobe Camera Raw `0xC7D5` compatibility tags.
 - **[Make-Z63-Great-Again/Z63-Ultra](https://github.com/Make-Z63-Great-Again/Z63-Ultra)** & **[Ran-ying](https://github.com/Ran-ying)** & **[XinmiaoZhao/NikonFirmwarePatch](https://github.com/XinmiaoZhao/NikonFirmwarePatch)**: Broader Nikon EXPEED 7 research, documentation, and ecosystem insights.
+- **[YCX81/z8-extended](https://github.com/YCX81/z8-extended)** & **[YCX81/expeed7-models](https://github.com/YCX81/expeed7-models)**: Architectural research reference for EXPEED 7 `CvAlgorithmService` / `SubjectSelectService` / `SubjectDb` multi-face selection pipelines and user-supplied external model formats (`z502-patch` implements its Z50II runtime clean-room under `AGPL-3.0-or-later` and bundles zero third-party model weights).
 
 ## Warranty & Risk Disclaimer
 

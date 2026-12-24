@@ -46,7 +46,8 @@
  * Same magic (0xA000) + CRC-8 (poly 0x07) layout, providing 13 additional bits:
  *   bits 0..2   Z502_PERSIST_W3_VIDEO_BITRATE Video encoder bitrate scale (0=Stock 1.0x,
  *                                             1=0.5x, 2=0.75x, 3=1.25x, 4=1.5x, 5=2.0x)
- *   bits 3..12  reserved (keep zero until explicitly allocated)
+ *   bits 3..5   Z502_PERSIST_W3_FACE_PRIO     Multi-face priority AF (0=Off, 1=Left, 2=Right, 3=Largest)
+ *   bits 6..12  reserved (keep zero until explicitly allocated)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
@@ -85,6 +86,8 @@
 /* Word3 (item 0x0F2C) bit fields */
 #define Z502_PERSIST_W3_VIDEO_BITRATE_SHIFT 0u
 #define Z502_PERSIST_W3_VIDEO_BITRATE_MASK  0x7u
+#define Z502_PERSIST_W3_FACE_PRIO_SHIFT     3u
+#define Z502_PERSIST_W3_FACE_PRIO_MASK      0x7u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);

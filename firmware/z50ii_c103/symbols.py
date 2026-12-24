@@ -70,6 +70,13 @@ class FW_DATA:
     IMU_I2C_HANDLE_VA = 0x0A02F5FD70    # u32 I2C bus handle for onboard IMU (0x68 ICM-42605)
     IMU_IS_ICM_VA = 0x0A02F5FD74        # u8 == 1 when onboard chip is ICM-42605 (vs legacy 0x1D accel)
     GYRO_ANCHOR_TEXT_SLOT = 0x128       # TEXT_INIT slot 296 (51 B buf in STYLE_WORDS[296]+8; 8B-aligned anchor)
+
+    # ---- Multi-Face Priority AF & Live CV Frame Probe (byte-verified C1.03) ----
+    FACE_PRIO_ANCHOR_TEXT_SLOT = 0x129  # TEXT_INIT slot 297 (51 B buf in STYLE_WORDS[297]+8; 8B-aligned anchor)
+    CV_SVC_STATE_VA = 0x0A03CF34F0      # CvAlgorithmService singleton (+0x9B0 = 0xB84 B SelectionList)
+    CV_SELECTION_LIST_VA = 0x0A03CF3EA0 # 0x0A03CF34F0 + 0x9B0
+    SUBJECT_DB_PTR_VA = 0x0A03CF5258    # SubjectDb** (returned by 0x40FBAE04)
+    SS_STATE_VA = 0x0A049CC430          # SubjectSelectService singleton (+0x159C = manual_switch_reason)
     BATT_SLOT_ADDRS = (
         0x0A02837BC4,                   # 0xA02837B08 + 0xBC (view 0x15 item[2]+0x1C)
         0x0A02837D54,                   # 0xA02837C98 + 0xBC (view 0x16 item[2]+0x1C)
@@ -283,6 +290,10 @@ class FW_FUNCS:
     IMU_WRITE_REG = 0x40C8E158        # int (uint8_t reg, const uint8_t *data, uint32_t len) -> 1 on OK
     VIDEO_TKHD_WRITER = 0x40CF14EC    # Track-1 video tkhd writer (called once at movie stop from 0x40CF1060)
     VPU_CHECK_ENC_OPEN_PARAM = 0x40C414B8  # Wave5 CheckEncOpenParam(EncOpenParam *pop), unique caller 0x40C44D8C
+    PA_TO_VA = 0x41151468                  # void *(uint64_t pa) -> EL1 VA (used in 0x40FB8CE0)
+    CV_FRAME_INVAL = 0x40FB8CE0            # void (void *cv_in): invalidates 3-plane live CV frame
+    CV_GET_SUBJECT_DB = 0x40FBAE04         # void *(void): returns *(SubjectDb**)0x0A03CF5258
+    CV_COMMIT_SELECTION = 0x40FC666C       # void (void *commit_ctx): validates & commits SelectionList -> SubjectDb
     DIR_OPEN = 0x402E5F4C             # uint32_t (path, int32_t *fd) -> 0 on OK
     DIR_NEXT = 0x402E5FFC             # uint32_t (fd, entry_0x220) -> 0 on entry, 0x80000030 on end
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
@@ -412,6 +423,9 @@ class FW_HOOKS:
     GYRO_MOVIE_STOP_SITE = (0x40CF1060, 0x40CF14EC)
     # Wave5 H.265/H.264 VPU_EncOpen -> CheckEncOpenParam(EncOpenParam *pop) unique call site
     VIDEO_BITRATE_SITE = (0x40C44D8C, 0x40C414B8)
+    # Multi-Face Priority AF (Hook A1) & Live CV Frame Snapshot
+    FACE_CV_FRAME_SITE = (0x40FB8E20, 0x40FB8CE0)
+    FACE_COMMIT_SEL_SITE = (0x40FB8EB8, 0x40FC666C)
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),

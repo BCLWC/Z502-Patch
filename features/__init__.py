@@ -9,6 +9,7 @@ from z502patch.builder import Feature
 
 from .audio.shutter_sound.feature import ShutterSoundFeature
 from .af.ai_models.feature import AiModelsFeature
+from .af.face_priority.feature import FacePriorityFeature
 from .core.gate.feature import GateFeature
 from .core.loader.feature import LoaderFeature
 from .core.official_map_probe.feature import OfficialMapProbeFeature
@@ -28,6 +29,7 @@ ALL_FEATURES: tuple[type[Feature], ...] = (
     RawPrecaptureFeature,
     BatteryPctFeature,
     AiModelsFeature,
+    FacePriorityFeature,
     VideoOrientFeature,
     GyroGcsvFeature,
     VideoBitrateFeature,
@@ -45,10 +47,11 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "raw_precapture": ("gate", "fwver", "raw_precapture"),  # static C15/C30 14-bit RAW pre-capture + native Photo menu (0x01A->0x0BC) + 0x2EB badge
     "battery_pct": ("gate", "fwver", "battery_pct"),  # smooth Battery %/V HUD + native Setup menu (0x297->0x2D5) + 0x2EB badge
     "ai_models": ("gate", "fwver", "ai_models"),  # SD-card EXPEED 7 AI model hot-switch + native Photo menu (0x01A) + 0x2EB badge
+    "face_priority": ("gate", "fwver", "face_priority"),  # Multi-face priority AF (Hook A1) + live CV frame probe + Photo menu (0x01A) + 0x2EB badge
     "video_orient": ("gate", "fwver", "video_orient"),  # Vertical/rotated MP4/MOV tkhd display matrix + native Video menu (0x105) + 0x2EB badge
     "gyro_gcsv": ("gate", "fwver", "gyro_gcsv"),  # Hidden ICM-42605 200 Hz gyro wakeup + Gyroflow .MOV/.gcsv + Video menu (0x105) + 0x2EB badge
     "video_bitrate": ("gate", "fwver", "video_bitrate"),  # Wave5 H.265/H.264 custom bitrate scaling (0.5x..2.0x) + Video menu (0x105) + 0x2EB badge
-    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 7-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge
+    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models", "face_priority", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 8-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge
     "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
     "full": ("gate", "loader"),  # placeholder until concrete features are ported
     "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader

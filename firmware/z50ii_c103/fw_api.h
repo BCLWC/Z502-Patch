@@ -48,6 +48,13 @@
 #define FW_IMU_IS_ICM_VA          0x0A02F5FD74ULL /* u8 == 1 when onboard IMU is ICM-42605 */
 #define FW_GYRO_ANCHOR_TEXT_SLOT  0x128u          /* TEXT_INIT slot 296 (51B buf for gyro anchor) */
 
+/* ---- Multi-Face Priority AF & Live CV Frame Probe ---- */
+#define FW_FACE_PRIO_ANCHOR_SLOT  0x129u          /* TEXT_INIT slot 297 (51B buf for face_priority anchor) */
+#define FW_CV_SVC_STATE_VA        0x0A03CF34F0ULL /* CvAlgorithmService singleton */
+#define FW_CV_SELECTION_LIST_VA   0x0A03CF3EA0ULL /* 0x0A03CF34F0 + 0x9B0 (0xB84 B) */
+#define FW_SUBJECT_DB_PTR_VA      0x0A03CF5258ULL /* SubjectDb** */
+#define FW_SS_STATE_VA            0x0A049CC430ULL /* SubjectSelectService singleton */
+
 #define FW_PROP_SHUTTER_EN_VA     0x0A03E7CD88ULL /* setting 0x220A */
 #define FW_PROP_SHUTTER_TYPE_VA   0x0A03E70D28ULL /* setting 0x02001BBA */
 #define FW_PROP_SILENT_VA         0x0A03E70D08ULL /* setting 0x06001BB2 */
@@ -99,6 +106,10 @@
 #define FW_FN_IMU_WRITE_REG       0x40C8E158ULL /* int (reg, data, len) -> 1 on OK */
 #define FW_FN_VIDEO_TKHD_WRITER   0x40CF14ECULL /* Track-1 video tkhd writer at movie stop */
 #define FW_FN_VPU_CHECK_ENC_PARAM 0x40C414B8ULL /* Wave5 CheckEncOpenParam(EncOpenParam *pop) */
+#define FW_FN_PA_TO_VA            0x41151468ULL /* void *(uint64_t pa) -> EL1 VA */
+#define FW_FN_CV_FRAME_INVAL      0x40FB8CE0ULL /* void (void *cv_in) */
+#define FW_FN_CV_GET_SUBJECT_DB   0x40FBAE04ULL /* void *(void) -> SubjectDb* */
+#define FW_FN_CV_COMMIT_SELECTION 0x40FC666CULL /* void (void *commit_ctx) */
 #define FW_FN_DIR_OPEN            0x402E5F4CULL /* uint32_t (path, int32_t *fd) -> 0 */
 #define FW_FN_DIR_NEXT            0x402E5FFCULL /* uint32_t (fd, entry_0x220) -> 0 | 0x80000030 */
 #define FW_FN_DIR_CLOSE           0x402E604CULL /* uint32_t (fd) -> 0 */

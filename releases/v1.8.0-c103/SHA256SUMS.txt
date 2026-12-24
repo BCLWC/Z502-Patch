@@ -1,0 +1,2 @@
+e8f29a0012493c04f7f76d0ac12f209b4200fab243cfcae49dd08ac56906941e  Z50II-C103-combo.zplugin
+32d62bb67263e4f73aabcb499039b8f4173b417cecfaa95a4011989e83fa7f16  Z50II-C103-face_priority.zplugin

@@ -132,10 +132,11 @@ def main() -> int:
         assert [m["id"] for m in m_combo["menu_items"]] == [
             "shutter_sound", "shutter_sd_more", "shutter_volume",
             "raw_precapture", "raw_precap_burst", "battery_pct",
-            "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
+            "ai_bird", "ai_other", "face_priority", "face_probe",
+            "video_orient", "gyro_gcsv", "video_bitrate",
         ]
-        vo_menu = m_combo["menu_items"][8]
-        assert vo_menu["target"] == "video" and vo_menu["label_slot"] == 266 and vo_menu["value_slot"] == 267
+        vo_menu = m_combo["menu_items"][10]
+        assert vo_menu["target"] == "video" and vo_menu["label_slot"] == 270 and vo_menu["value_slot"] == 271
         assert "视频记录方向".encode("utf-8") in elf_bytes
         print(
             f"PASS 0: video_orient + combo pure-RO ({m_combo['runtime']['payload_bytes']} B), "
