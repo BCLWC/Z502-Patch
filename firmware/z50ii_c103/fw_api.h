@@ -273,5 +273,6 @@
 #define FW_FN_OSD_FLUSH                 0x403FF198ULL /* void (uint32_t is_evf) */
 #define FW_FN_CAM_INFO_GET              0x40E9190CULL /* uint32_t (uint32_t id); 0x80000000 on error */
 #define FW_CAM_INFO_SHUTTER_COUNT       0x4905u       /* EXIF 0x00A7 Total Shutter Releases */
+#define FW_FN_ISP_CROP_BUILD            0x410360B4ULL /* void (const void *cfg, void *out_struct) */
 
 #endif /* Z502_FW_API_H */

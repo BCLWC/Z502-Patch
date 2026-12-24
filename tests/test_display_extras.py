@@ -257,6 +257,54 @@ def main() -> None:
     assert (tw >> 16, th >> 16) == (3840, 1604), (tw >> 16, th >> 16)
     print("PASS 3: Video Aspect Crop (Black Mask + H.264 SPS frameCrop + MP4/MOV tkhd 3840x1604) OK")
 
+    # ---- PASS 4: Still-Photo Custom True Image Area (XPan 65:24 / 2.39:1 / 4:5) ----
+    uc.mem_write(FW_FN.ISP_CROP_BUILD, struct.pack("<I", 0xD65F03C0))  # RET
+    out_s = 0x0A03730000
+
+    def seed_16_9() -> None:
+        buf = bytearray(0x70)
+        struct.pack_into("<HH", buf, 0x00, 5568, 3128)
+        struct.pack_into("<HH", buf, 0x0C, 5600, 3728)
+        struct.pack_into("<HH", buf, 0x24, 5568, 3128)
+        struct.pack_into("<HH", buf, 0x28, 5568, 3128)
+        struct.pack_into("<HH", buf, 0x44, 16, 300)
+        uc.mem_write(out_s, bytes(buf))
+
+    def seed_1_1() -> None:
+        buf = bytearray(0x70)
+        struct.pack_into("<HH", buf, 0x00, 3712, 3712)
+        struct.pack_into("<HH", buf, 0x0C, 5600, 3728)
+        struct.pack_into("<HH", buf, 0x24, 3712, 3712)
+        struct.pack_into("<HH", buf, 0x28, 3712, 3712)
+        struct.pack_into("<HH", buf, 0x44, 944, 8)
+        uc.mem_write(out_s, bytes(buf))
+
+    # XPan 65:24 -> 5568x2048, crop_y=840
+    call("z502_photo_crop_menu_pick", 1)
+    assert call("z502_photo_crop_menu_get") == 1
+    seed_16_9()
+    call("z502_photo_crop_build_wrap", 0, out_s)
+    ow, oh = struct.unpack("<HH", uc.mem_read(out_s + 0x00, 4))
+    cx, cy = struct.unpack("<HH", uc.mem_read(out_s + 0x44, 4))
+    assert (ow, oh, cx, cy) == (5568, 2048, 16, 840), (ow, oh, cx, cy)
+
+    # 2.39:1 Cinema -> 5568x2336, crop_y=696
+    call("z502_photo_crop_menu_pick", 2)
+    seed_16_9()
+    call("z502_photo_crop_build_wrap", 0, out_s)
+    ow, oh = struct.unpack("<HH", uc.mem_read(out_s + 0x00, 4))
+    cx, cy = struct.unpack("<HH", uc.mem_read(out_s + 0x44, 4))
+    assert (ow, oh, cx, cy) == (5568, 2336, 16, 696), (ow, oh, cx, cy)
+
+    # 4:5 Portrait -> hijacks 1:1 -> 2976x3712, crop_x=1312
+    call("z502_photo_crop_menu_pick", 3)
+    seed_1_1()
+    call("z502_photo_crop_build_wrap", 0, out_s)
+    ow, oh = struct.unpack("<HH", uc.mem_read(out_s + 0x00, 4))
+    cx, cy = struct.unpack("<HH", uc.mem_read(out_s + 0x44, 4))
+    assert (ow, oh, cx, cy) == (2976, 3712, 1312, 8), (ow, oh, cx, cy)
+    print("PASS 4: Photo Image Area+ (XPan 5568x2048 / 2.39:1 5568x2336 / 4:5 2976x3712) OK")
+
     print("\nALL DISPLAY EXTRAS TESTS PASSED!")
 
 

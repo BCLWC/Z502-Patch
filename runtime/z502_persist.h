@@ -51,7 +51,8 @@
  *                                             3=2.35:1, 4=1:1, 5=4:5)
  *   bits 9..10  Z502_PERSIST_W3_LENS_HUD      Lens Focal/Focus Distance HUD (0=Off, 1=Focal,
  *                                             2=Dist, 3=Focal+Dist)
- *   bits 11..12 reserved (keep zero until explicitly allocated)
+ *   bits 11..12 Z502_PERSIST_W3_PHOTO_CROP    Still-photo custom image area (0=Stock,
+ *                                             1=XPan 65:24, 2=2.39:1, 3=4:5 Portrait)
  * ------------------------------------------------------------------------- */
 #define Z502_PERSIST_WORD1_VA             FW_PERSIST_WORD1_CAND_VA /* 0x0a03e6a1c4 */
 #define Z502_PERSIST_WORD2_VA             FW_PERSIST_WORD2_CAND_VA /* 0x0a03e6a218 */
@@ -96,6 +97,8 @@
 #define Z502_PERSIST_W3_FRAME_GUIDE_MASK    0x7u
 #define Z502_PERSIST_W3_LENS_HUD_SHIFT      9u
 #define Z502_PERSIST_W3_LENS_HUD_MASK       0x3u
+#define Z502_PERSIST_W3_PHOTO_CROP_SHIFT    11u
+#define Z502_PERSIST_W3_PHOTO_CROP_MASK     0x3u
 
 unsigned int z502_persist_crc8_16(unsigned int payload);
 int          z502_persist_decode_word(unsigned int word, unsigned short *out_payload);

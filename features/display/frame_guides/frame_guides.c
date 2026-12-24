@@ -27,6 +27,7 @@ typedef void (*osd_flush_fn_t)(uint32_t is_evf);
 
 #define FG_BORDER_THICK 1
 #define FG_COLOR_BLACK  0x00u
+#define FG_MODE_XPAN    6u /* internal photo-only XPan 65:24 preview mask */
 
 static uint32_t fg_get_mode(void) {
     uint32_t m = z502_persist_get_field_w3(
@@ -81,9 +82,14 @@ static void fg_draw_guides_for_area(uint32_t mode, int32_t ax0, int32_t ay0,
         b0[0] = (int16_t)gx0; b0[1] = (int16_t)ay0; b0[2] = (int16_t)(gx0 + FG_BORDER_THICK); b0[3] = (int16_t)ay1;
         b1[0] = (int16_t)(gx1 - FG_BORDER_THICK); b1[1] = (int16_t)ay0; b1[2] = (int16_t)gx1; b1[3] = (int16_t)ay1;
     } else {
-        /* True letterbox black mask (2.39:1 / 2.35:1) + 1px crisp inner border */
-        int32_t num = (mode == Z502_FRAME_GUIDE_239_1) ? 239 : 235;
+        /* True letterbox black mask (2.39:1 / 2.35:1 / XPan 65:24) + 1px crisp inner border */
+        int32_t num = 235;
         int32_t den = 100;
+        if (mode == Z502_FRAME_GUIDE_239_1) {
+            num = 239; den = 100;
+        } else if (mode == FG_MODE_XPAN) {
+            num = 65; den = 24;
+        }
         int32_t gh = ((aw * den) / num) & ~1;
         if (gh >= ah - 8 || gh < 32) {
             return;
@@ -198,6 +204,15 @@ void z502_frame_guides_rec_flush_hook(uint32_t is_evf) {
 __attribute__((used))
 void z502_frame_guides_draw(uint32_t view_id) {
     uint32_t mode = fg_get_mode();
+    uint32_t is_video = (view_id == 0x17u || view_id == 0x18u) ? 1u : 0u;
+    if (mode == Z502_FRAME_GUIDE_OFF && !is_video) {
+        /* Mirror active Photo Image Area+ (XPan / 2.39:1 / 4:5) as black bars in Photo Live View */
+        uint32_t pc = z502_persist_get_field_w3(
+            Z502_PERSIST_W3_PHOTO_CROP_SHIFT, Z502_PERSIST_W3_PHOTO_CROP_MASK, 0u);
+        if (pc == 1u) mode = FG_MODE_XPAN;
+        else if (pc == 2u) mode = Z502_FRAME_GUIDE_239_1;
+        else if (pc == 3u) mode = Z502_FRAME_GUIDE_4_5;
+    }
     if (mode == Z502_FRAME_GUIDE_OFF || !z502_gate_allows_features()) {
         return;
     }
@@ -205,8 +220,6 @@ void z502_frame_guides_draw(uint32_t view_id) {
     if (disp == 2u) {
         return; /* Info display screen, not Live View */
     }
-    /* Views 0x15=Photo LCD, 0x16=Photo EVF, 0x17=Video LCD, 0x18=Video EVF */
-    uint32_t is_video = (view_id == 0x17u || view_id == 0x18u) ? 1u : 0u;
     uint32_t is_evf = (disp == 1u || view_id == 0x16u || view_id == 0x18u) ? 1u : 0u;
     fg_render_now(mode, is_video, is_evf);
     OSD_FLUSH(is_evf);

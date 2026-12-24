@@ -384,6 +384,7 @@ class FW_FUNCS:
     OSD_DRAW_RECT = 0x4042B088            # void (const int16_t rect[4], uint32_t color)
     OSD_FLUSH = 0x403FF198                # void (uint32_t is_evf)
     CAM_INFO_GET = 0x40E9190C             # uint32_t (uint32_t id); 0x4905 = EXIF 0x00A7 Total Shutter Releases
+    ISP_CROP_BUILD = 0x410360B4           # void (const void *cfg, void *out_struct) still/video ISP crop builder
 
 
 class FW_HOOKS:
@@ -439,6 +440,17 @@ class FW_HOOKS:
     # Live View OSD Rec-Frame flush (view 0x01) & Lens Focal Length HUD (view 0x3B)
     OSD_REC_FLUSH_SITE = (0x40422210, 0x403FF198)
     LENS_FOCAL_HUD_SITE = (0x40428B74, 0x4042B620)
+    # Still-photo ISP crop descriptor builder (8 BL sites -> 0x410360B4)
+    PHOTO_CROP_SITES = (
+        (0x41027B18, 0x410360B4),
+        (0x41028810, 0x410360B4),
+        (0x41028BA8, 0x410360B4),
+        (0x41029100, 0x410360B4),
+        (0x41029D60, 0x410360B4),
+        (0x41029F40, 0x410360B4),
+        (0x41029F68, 0x410360B4),
+        (0x4102A46C, 0x410360B4),
+    )
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),
         (0x40424414, 0x97FFECAC),
