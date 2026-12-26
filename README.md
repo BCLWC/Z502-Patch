@@ -14,8 +14,9 @@
 | Feature | Native On-Camera Menu Location | Capabilities | Verification Status |
 | --- | --- | --- | --- |
 | **Native Multi-Domain Bilingual UI Engine + Firmware Version Badge** (`fwver` + `menu_kit`) | `Setup Menu -> Firmware version (0x2EB)` + native rows across `Photo (0x01A)`, `Setup (0x297)`, `Camera Sounds (0x2D3)` | Renders `[CF] Z502 C1.03 Menu` on `0x2EB`; domain-isolated leaf sub-pages (`0x0BC`, `0x114`, `0x23F`, `0x2D5`), **automatic Simplified Chinese / English switching** via native `UI_TEXT_STORE_UTF8 (0x403FBBC8)` + stock CJK font (`face=2`, zero external font blobs), and `is_visible_fn` auto-hide | **English UI hardware-verified on C1.03; ZH_CN bilingual mode Unicorn-verified** |
-| **Custom Electronic Shutter Sound Pro** (`shutter_sound`) | `Setup Menu -> Camera sounds (0x2D3 -> 0x2D5)` | 4 built-in sounds (`Stock`, `Leica M`, `Classic DSLR`, `Film SLR`) + up to **14 named SD card `.wav` files** (`A:\CUSTOM_SOUND\` or root `A:\`, lag-free UI-thread scan, auto-hiding `SD Sounds 6-14` bank), **independent Shutter Volume (`Level 1–5`)**, **instant 1-shot live preview** (Silent-mode aware), 48 kHz stereo/mono + 8–96 kHz integer resampling, power-cycle persistence | **Hardware-verified on Z50II C1.03** |
+| **Custom Electronic Shutter Sound** (`shutter_sound`) | `Setup Menu -> Camera sounds (0x2D3 -> 0x2D5)` | User-supplied SD card `.wav` only (**0 built-in audio presets**): `Stock (Nikon)` + up to **8 named SD card `.wav` files** (`A:\CUSTOM_SOUND\` or root `A:\`, lag-free UI-thread scan on a single clean menu page), **independent Shutter Volume (`Level 1–5`)**, **instant 1-shot live preview** (Silent-mode aware), 48 kHz stereo/mono + 8–96 kHz integer resampling, power-cycle persistence | **Hardware-verified on Z50II C1.03** |
 | **C15 / C30 14-bit RAW Pre-Release Capture + Extended Burst (`V1.2`)** (`raw_precapture`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `RAW recording` | Two native controls: **`Pre-Release RAW`** (`ON (C15/C30 NEF)` outputs 15/30 fps 14-bit TicoRAW HE `.NEF` with full playback zoom previews & native ACR support; `OFF` restores stock JPEG immediately) + **`Pre-Release Burst`** (`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`, C60/C120 untouched). Persisted across `0x0F0B` & `0x0F20`. | **A2 V1.1 core hardware-verified on C1.03; V1.2 extended burst & combo Unicorn-verified (`hardware_verified: false` pending hardware check)** |
+| **In-Camera Still-JPEG Film Grain (`Nikon Zf` Algorithm)** (`film_grain`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `Set Picture Control (HLG)` | Two bilingual controls: **`Film Grain`** (`Off` / `1 (Subtle)` – `6 (Max)`) + **`Grain Size`** (`Small` 3×3 / `Medium` 5×5 / `Large` 9×9). Clean-room pure-integer silver-halide procedural maps + pre-baked `512×256` seamless twisted-torus (`twist_dx=192`) luma-only kernel with exact Zf `[32, 223]` shadow/highlight knees (`Y=0/255` invariant, `Cb/Cr` untouched). Hooks 5 verified still-JPEG callsites (`0x40E4B7B8`) while leaving `.NEF` RAW & Job 2 preview untouched. 0 B heap when Off, 64-pt anti-double-grain dedup, chunked D-cache maintenance, persisted in `Word4 (0x0F4B)`. | **⚠️ UNTESTED on real hardware (do not flash if you are a beginner); Unicorn + QEMU boot/menu verified, still-capture hook pending hardware test** |
 | **Still-Photo Custom True Image Area** (`photo_crop`, *experimental standalone*) | `Photo Shooting Menu (0x01A -> 0x0BC)` (standalone `photo_crop` preset only; removed from `combo` in `v1.12.1-c103`) | Experimental ISP crop override (`XPan 65:24` / `2.39:1` / `4:5`). Removed from `combo` pending further camera research so stock still shooting stays 100% untouched. | **Experimental (standalone preset only; removed from default `combo`)** |
 | **Smooth Battery Percentage & Voltage HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the 5-bar battery icon across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Percent (%)`** (`85%`, `100%`) or live **`Voltage (V)`** (`7.8V`), with dark/light/warm theme & `<6.5V` red alert. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Upstream v18 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
 | **Live Lens Focal Length & Focus Distance HUD** (`lens_hud`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery HUD` | Displays live lens focal length (`50mm`, `16.5mm`) and focus distance (`0.35m`, `2.4m`, `INF`) from C1.03 shooting info RAM (`0x0A03413BB8`) via native `view 0x3B` HUD (`0x40428B74`). Persisted in `Word3 (0x0F2C)` bits `9..10`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
@@ -29,11 +30,13 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.12.2-c103`)
+## Prebuilt Releases (Recommended Stable: `v1.12.2-c103`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md) (Latest — Deep Audit & Hardening Release, Clean 9-in-1)**:
+- **[`releases/v1.13.0-c103-alpha/`](releases/v1.13.0-c103-alpha/RELEASE-README.md) (Pre-release / Experimental — ⚠️ UNTESTED ON REAL HARDWARE, DO NOT FLASH IF YOU ARE A BEGINNER)**:
+  - `Z50II-C103-combo.zplugin` (`116,525 B`): Adds `film_grain` (Nikon Zf luma-only JPEG film grain persisted in `Word4`) and slims down `shutter_sound` (removes all built-in PCM presets and the `SD Sounds 6-14` submenu; up to 8 user SD `.wav` files on one clean page). **Only Unicorn emulation and QEMU boot/menu UI have been verified — the still-JPEG capture hook has NOT been tested on a real Z50II yet. Beginners must NOT flash; use stable `v1.12.2-c103`.**
+- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md) (Recommended Stable — Deep Audit & Hardening Release, Clean 9-in-1)**:
   - `Z50II-C103-combo.zplugin` (`128,596 B`): Fixes Wave521C H.265/H.264 hardware `confWin` crop (`pop+0xD0..0xDC`), eliminates `0x2EB` vs `ai_other` slot collision (dedicated slots `294/295`), upgrades Gyroflow `.MOV/.MP4` embedder to `DCACHE_CIVAC` + 64-bit streaming box parser (unlimited clip length & EOF `moov`), limits black mask to Video Live View, adds atomic `ldaxr/stlxr` persistence & ZH→EN hot-switch fix (**16/16 Unicorn tests passing**).
 - **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md)**: Clean 9-in-1 with experimental `photo_crop` removed from `combo` (`Z50II-C103-combo.zplugin` `127,030 B`).
 - **[`releases/v1.12.0-c103/`](releases/v1.12.0-c103/RELEASE-README.md)**: Experimental 10-in-1 with `photo_crop` (`Z50II-C103-combo.zplugin` `131,442 B`).
@@ -87,13 +90,12 @@ Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package co
 ### Using Custom SD Card Shutter WAVs
 
 1. Create a folder named **`CUSTOM_SOUND`** in the root of your SD card (e.g., `SD:/CUSTOM_SOUND/`). *(If `CUSTOM_SOUND` does not exist or has no `.wav` files, the camera automatically falls back to scanning the SD card root.)*
-2. Copy up to **14 standard PCM `.wav` files** into `CUSTOM_SOUND/`:
+2. Copy up to **8 standard PCM `.wav` files** into `CUSTOM_SOUND/`:
    - Supported formats: **16-bit uncompressed PCM (`audio_fmt=1`)**, **mono or stereo**, **8 kHz – 96 kHz** (automatically resampled to 48 kHz stereo in memory, up to ~1.02 seconds).
    - macOS AppleDouble hidden files (`._*.wav`) and subdirectories are automatically ignored.
-   - Use short, clean ASCII filenames (e.g., `Leica_M11.wav`, `Hasselblad.wav`, `Nikon_F3.wav`) — the exact filename appears directly in the native Nikon menu!
+   - Use short, clean ASCII filenames (e.g., `M11.wav`, `Hasselblad.wav`, `Nikon_F3.wav`) — the exact filename appears directly in the native Nikon menu!
 3. On camera, open **`Setup Menu -> Camera sounds`**:
-   - **`Shutter Sound`**: choose built-in presets or SD WAVs `#1–#5` (instant preview plays on selection unless Silent photography is ON).
-   - **`SD Sounds 6-14`**: automatically hidden when ≤ 5 WAVs are on the card; appears automatically when 6–14 WAVs are present.
+   - **`Shutter Sound`**: choose `Stock (Nikon)` (default; zero RAM/SD overhead) or any of your up to 8 SD card WAVs on one single page (instant preview plays on selection unless Silent photography is ON).
    - **`Shutter Volume`**: independent `Level 1` – `Level 5 (Max)` with instant preview.
 
 ### Using Pre-Release RAW & Battery HUD (`combo` build)

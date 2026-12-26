@@ -5,29 +5,22 @@
 #include "z502_gate.h"
 
 #define Z502_SHUTTER_MAGIC          0x5A353053u /* "Z50S" */
-#define Z502_SHUTTER_VERSION        3u
+#define Z502_SHUTTER_VERSION        4u
 
-/* Built-in presets (0..3) + up to 14 named SD card WAVs (4..17):
- *   - Primary menu row "Shutter Sound": 0..3 built-in + SD WAVs #1..#5 (modes 4..8)
- *   - Overflow menu row "SD Sounds 6-14" (auto-hidden when <=5 WAVs): SD WAVs #6..#14 (modes 9..17) */
+/* Stock (0) + up to 8 user-supplied named SD card WAVs (1..8) on a single 9-option menu page.
+ * All built-in PCM presets removed so users supply their own WAVs in A:\CUSTOM_SOUND\ (or A:\). */
 #define Z502_SHUTTER_MODE_STOCK     0u
-#define Z502_SHUTTER_MODE_LEICA     1u
-#define Z502_SHUTTER_MODE_DSLR      2u
-#define Z502_SHUTTER_MODE_FILM      3u
-#define Z502_SHUTTER_BUILTIN_COUNT  4u
-#define Z502_SHUTTER_SD_BASE        4u
-#define Z502_SHUTTER_SD_BANK1_MAX   5u  /* modes 4..8 shown in primary "Shutter Sound" */
-#define Z502_SHUTTER_SD_BANK2_MAX   9u  /* modes 9..17 shown in "SD Sounds 6-14" */
-#define Z502_SHUTTER_SD_MAX_SLOTS   (Z502_SHUTTER_SD_BANK1_MAX + Z502_SHUTTER_SD_BANK2_MAX) /* 14 */
-#define Z502_SHUTTER_MODE_MAX       (Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_MAX_SLOTS - 1u) /* 17 */
-#define Z502_SHUTTER_MODE_DEFAULT   Z502_SHUTTER_MODE_LEICA
+#define Z502_SHUTTER_BUILTIN_COUNT  1u
+#define Z502_SHUTTER_SD_BASE        1u
+#define Z502_SHUTTER_SD_MAX_SLOTS   8u  /* modes 1..8 shown in single "Shutter Sound" page */
+#define Z502_SHUTTER_MODE_MAX       (Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_MAX_SLOTS - 1u) /* 8 */
+#define Z502_SHUTTER_MODE_DEFAULT   Z502_SHUTTER_MODE_STOCK
 
 /* User-configurable shutter volume (1..5; default 5 = max gain for small body speaker) */
 #define Z502_SHUTTER_VOL_MIN        1u
 #define Z502_SHUTTER_VOL_MAX        5u
 #define Z502_SHUTTER_DEFAULT_VOL    5u
 
-#define Z502_SHUTTER_PRESET_BYTES   7712u   /* built-in 48 kHz 16-bit stereo PCM size */
 #define Z502_SHUTTER_PCM_BUF_BYTES  196608u /* 192 KiB (1024 * 192 B = 1.024 s @ 48 kHz stereo) */
 #define Z502_SHUTTER_IO_BUF_BYTES   8192u   /* 8 KiB 64B-aligned DMA read buffer */
 #define Z502_SHUTTER_SD_MIN_BYTES   64u
@@ -79,8 +72,8 @@ typedef struct z502_shutter_anchor {
     unsigned int  magic;          /* +0x00: Z502_SHUTTER_MAGIC */
     unsigned int  version;        /* +0x04: Z502_SHUTTER_VERSION */
     unsigned long ram_va;         /* +0x08: 64B-aligned z502_shutter_ram_t* (allocated once) */
-    unsigned int  mode;           /* +0x10: requested mode (0..17) */
-    unsigned int  applied_mode;   /* +0x14: currently applied mode (0..17) */
+    unsigned int  mode;           /* +0x10: requested mode (0=Stock, 1..8=SD WAV) */
+    unsigned int  applied_mode;   /* +0x14: currently applied mode (0..8) */
     unsigned int  apply_count;    /* +0x18: number of custom PCM applies */
     unsigned int  restore_count;  /* +0x1C: number of restores to stock */
     unsigned int  key_state;      /* +0x20: [7:0] hold, [8] latch, [19:16] sd_st, [23:20] vol, [24] preview */
@@ -120,36 +113,36 @@ typedef struct z502_shutter_ext {
     unsigned int sd_sample_rate;   /* +0x3C */
 } z502_shutter_ext_t;
 
-/* Scanned SD card WAV filename catalog for up to 14 files (padded to 64B = 1,536 B = 0x600) */
+/* Scanned SD card WAV filename catalog for up to 8 files (padded to 64B = 896 B = 0x380) */
 typedef struct z502_shutter_sd_cat {
-    unsigned int  count;                                                       /* 0..14 */
+    unsigned int  count;                                                       /* 0..8 */
     unsigned int  use_root;                                                    /* 0=A:\CUSTOM_SOUND\, 1=A:\ */
     unsigned int  scanned;                                                     /* 1 once scanned */
     unsigned int  pad0;
-    char          raw_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_RAW_NAME_MAX];     /* 896 B */
-    char          disp_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_DISP_NAME_MAX];   /* 448 B */
-    char          short_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_SHORT_NAME_MAX]; /* 168 B */
-    unsigned char pad1[8];                                                     /* pad to 1536 B */
+    char          raw_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_RAW_NAME_MAX];     /* 512 B */
+    char          disp_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_DISP_NAME_MAX];   /* 256 B */
+    char          short_names[Z502_SHUTTER_SD_MAX_SLOTS][Z502_SHUTTER_SHORT_NAME_MAX]; /* 96 B */
+    unsigned char pad1[16];                                                    /* pad to 896 B */
 } z502_shutter_sd_cat_t;
 
-/* Complete 64B-aligned WB DRAM block (~206 KiB), allocated once per boot */
+/* Complete 64B-aligned WB DRAM block (~205 KiB), allocated on first SD WAV use */
 typedef struct z502_shutter_ram {
     z502_shutter_ext_t        ext;                                 /* +0x0000..+0x003F (64 B) */
     z502_shutter_slot_desc_t  orig_slots[FW_SND_SLOT_COUNT];       /* +0x0040..+0x00BF (128 B) */
     z502_shutter_saved_ctrl_t saved_ctrl;                          /* +0x00C0..+0x00CF (16 B) */
     unsigned char             pad_ctrl[48];                        /* +0x00D0..+0x00FF */
-    z502_shutter_sd_cat_t     cat;                                 /* +0x0100..+0x06FF (1536 B) */
-    unsigned char             io_buf[Z502_SHUTTER_IO_BUF_BYTES];   /* +0x0700..+0x26FF (8 KiB, 64B aligned) */
-    unsigned char             custom_pcm[Z502_SHUTTER_PCM_BUF_BYTES]; /* +0x2700..+0x326FF (192 KiB, 64B aligned) */
+    z502_shutter_sd_cat_t     cat;                                 /* +0x0100..+0x047F (896 B) */
+    unsigned char             io_buf[Z502_SHUTTER_IO_BUF_BYTES];   /* +0x0480..+0x247F (8 KiB, 64B aligned) */
+    unsigned char             custom_pcm[Z502_SHUTTER_PCM_BUF_BYTES]; /* +0x2480..+0x3247F (192 KiB, 64B aligned) */
 } z502_shutter_ram_t;
 
 _Static_assert(sizeof(z502_shutter_ext_t) == 64u, "ext size");
-_Static_assert(sizeof(z502_shutter_sd_cat_t) == 1536u, "sd_cat size");
+_Static_assert(sizeof(z502_shutter_sd_cat_t) == 896u, "sd_cat size");
 _Static_assert((__builtin_offsetof(z502_shutter_ram_t, io_buf) & 63u) == 0u,
                "io_buf must be 64-byte aligned for DMA");
 _Static_assert((__builtin_offsetof(z502_shutter_ram_t, custom_pcm) & 63u) == 0u,
                "custom_pcm must be 64-byte aligned for Audio Manager DMA");
-_Static_assert(__builtin_offsetof(z502_shutter_ram_t, custom_pcm) == 0x2700u,
+_Static_assert(__builtin_offsetof(z502_shutter_ram_t, custom_pcm) == 0x2480u,
                "custom_pcm offset check");
 
 static inline volatile z502_shutter_anchor_t *z502_shutter_anchor(void) {
@@ -159,22 +152,13 @@ static inline volatile z502_shutter_anchor_t *z502_shutter_anchor(void) {
 void         z502_shutter_sound_tick(void);
 void         z502_shutter_sound_set_mode(unsigned int mode, int save_persist);
 
-/* Primary menu row: "Shutter Sound" (Built-in 0..3 + SD WAVs 1..5) */
+/* Single Menu Row: "Shutter Sound" (Stock + up to 8 user SD WAVs) */
 unsigned int z502_shutter_sound_menu_get(void);
 void         z502_shutter_sound_menu_open(void);
 unsigned int z502_shutter_sound_menu_count(void);
 const char  *z502_shutter_sound_menu_option_label(unsigned int idx);
 const char  *z502_shutter_sound_menu_short(unsigned int idx);
 void         z502_shutter_sound_menu_pick(unsigned int idx);
-
-/* Overflow menu row: "SD Sounds 6-14" (auto-hidden when <=5 WAVs on card) */
-unsigned int z502_shutter_sound_sd2_visible(void);
-unsigned int z502_shutter_sound_sd2_get(void);
-void         z502_shutter_sound_sd2_open(void);
-unsigned int z502_shutter_sound_sd2_count(void);
-const char  *z502_shutter_sound_sd2_option_label(unsigned int idx);
-const char  *z502_shutter_sound_sd2_short(unsigned int idx);
-void         z502_shutter_sound_sd2_pick(unsigned int idx);
 
 /* Independent volume row: "Shutter Volume" (Level 1..5, persisted in 0x0F0B) */
 unsigned int z502_shutter_sound_vol_get(void);

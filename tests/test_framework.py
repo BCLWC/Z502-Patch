@@ -49,6 +49,8 @@ def test_target_consistency() -> None:
     assert int(defs["FW_HUD_WARM_MODE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_WARM_MODE_VA
     assert int(defs["FW_BATT_STATE_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_STATE_TEXT_SLOT
     assert int(defs["FW_BATT_HUD_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_HUD_TEXT_SLOT
+    assert int(defs["FW_FILM_GRAIN_ANCHOR_SLOT"].rstrip("u"), 0) == sym.FW_DATA.FILM_GRAIN_ANCHOR_TEXT_SLOT
+    assert int(defs["FW_PERSIST_WORD4_CAND_VA"].rstrip("ULL"), 16) == sym.FW_DATA.PERSIST_WORD4_CANDIDATE_VA
     for c_name, py_name in (
         ("FW_FN_A2_STOCK_MARK", "A2_STOCK_MARK"),
         ("FW_FN_A2_STOCK_KEEP", "A2_STOCK_KEEP"),
@@ -57,7 +59,9 @@ def test_target_consistency() -> None:
         ("FW_FN_A2_STOCK_PRE_COUNT", "A2_STOCK_PRE_COUNT"),
         ("FW_FN_HUD_ICON_DRAW", "HUD_ICON_DRAW"),
         ("FW_FN_HUD_TEXT_DRAW", "HUD_TEXT_DRAW"),
+        ("FW_FN_DCACHE_CVAC", "DCACHE_CVAC"),
         ("FW_FN_DCACHE_CLEAN", "DCACHE_CLEAN"),
+        ("FW_FN_HW_JPEG_ENCODE", "HW_JPEG_ENCODE"),
         ("FW_FN_OS_MTX_UNLOCK", "OS_MTX_UNLOCK"),
         ("FW_FN_OS_MTX_LOCK", "OS_MTX_LOCK"),
         ("FW_FN_OS_MTX_TIMEDLOCK", "OS_MTX_TIMEDLOCK"),
@@ -202,7 +206,7 @@ def test_build_shutter_sound_preset() -> None:
         assert manifest["features"] == ["gate", "fwver", "shutter_sound"]
         assert manifest["tick_fns"] == ["z502_gate_tick", "z502_shutter_sound_tick"]
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume"
+            "shutter_sound", "shutter_volume"
         ]
         assert all(m["target"] == "camera_sounds" for m in manifest["menu_items"])
         assert len(manifest["data_patches"]) == 7  # 1 fwver + 5 cam_sounds + 1 sub_setup
@@ -223,16 +227,17 @@ def test_build_shutter_sound_preset() -> None:
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct",
+            "gate", "fwver", "shutter_sound", "raw_precapture", "film_grain", "battery_pct",
             "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["tick_fns"] == [
             "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick", "z502_gyro_gcsv_tick",
         ]
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_sd_more", "shutter_volume",
-            "raw_precapture", "raw_precap_burst", "battery_pct",
-            "lens_hud", "frame_guides",
+            "shutter_sound", "shutter_volume",
+            "raw_precapture", "raw_precap_burst",
+            "film_grain", "film_grain_size",
+            "battery_pct", "lens_hud", "frame_guides",
             "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["verification"]["ok"] is True

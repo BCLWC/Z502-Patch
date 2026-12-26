@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 MENU_SLOT_SUB_TITLE = 240
 MENU_SLOT_SUB_OPT_BASE = 241   # 241..249: shared across leaf sub-pages (max 9 options)
 MENU_MAX_OPTIONS = 9
-MENU_SLOT_ITEM_BASE = 250      # 250..293: dynamically allocated by TextSlotAllocator (22 menus)
-MENU_SLOT_MAX = 293            # 294..295=fwver, 296=gyro_gcsv, 297=face_priority, 298..299=battery_pct HUD
+MENU_SLOT_ITEM_BASE = 250      # 250..291: dynamically allocated by TextSlotAllocator (21 menus)
+MENU_SLOT_MAX = 291            # 292=spare, 293=film_grain, 294..295=fwver, 296=gyro_gcsv, 297=face_priority, 298..299=battery_pct HUD
 
 MENU_VALID_KINDS = ("choice", "toggle")
 MENU_KIND_CODES = {

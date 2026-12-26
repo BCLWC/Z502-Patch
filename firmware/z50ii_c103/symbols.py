@@ -76,6 +76,9 @@ class FW_DATA:
 
     # ---- Multi-Face Priority AF & Live CV Frame Probe (byte-verified C1.03) ----
     FACE_PRIO_ANCHOR_TEXT_SLOT = 0x129  # TEXT_INIT slot 297 (51 B buf in STYLE_WORDS[297]+8; 8B-aligned anchor)
+
+    # ---- Nikon Zf In-Camera Still-JPEG Film Grain (byte-verified C1.03) ----
+    FILM_GRAIN_ANCHOR_TEXT_SLOT = 0x125 # TEXT_INIT slot 293 (51 B buf in STYLE_WORDS[293]+8; 8B-aligned anchor)
     CV_SVC_STATE_VA = 0x0A03CF34F0      # CvAlgorithmService singleton (+0x9B0 = 0xB84 B SelectionList)
     CV_SELECTION_LIST_VA = 0x0A03CF3EA0 # 0x0A03CF34F0 + 0x9B0
     SUBJECT_DB_PTR_VA = 0x0A03CF5258    # SubjectDb** (returned by 0x40FBAE04)
@@ -97,6 +100,7 @@ class FW_DATA:
     PERSIST_WORD1_CANDIDATE_VA = 0x0A03E6A1C4  # item 0x0F0B (1 B in u32 cell)
     PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20 (1 B in u32 cell)
     PERSIST_WORD3_CANDIDATE_VA = 0x0A03E6A248  # item 0x0F2C (1 B in u32 cell in 0x43eb5a60)
+    PERSIST_WORD4_CANDIDATE_VA = 0x0A03E6A3D4  # item 0x0F4B (1 B in u32 cell in 0x43eb5d48)
 
     # ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ----
     AI_MODELS_STATE_VA = 0x0A0340BFF0   # u32 sync word in last 4 B of slot 0xC3 (inside BOOT_CLEAR range)
@@ -268,8 +272,10 @@ class FW_FUNCS:
 
     HEAP_ALLOC = 0x40D31130
     HEAP_FREE = 0x40D31170
+    DCACHE_CVAC = 0x40D305E0          # (va, len): clean-only dc cvac + dsb sy (< 0x88000 range loop)
     DCACHE_CIVAC = 0x40D3070C
-    DCACHE_CLEAN = 0x40D306F0         # (va, len): stock IPU loader flush after model copy
+    DCACHE_CLEAN = 0x40D306F0         # (va, len): clean+invalidate dc civac + dsb sy (< 0x88000 range loop)
+    HW_JPEG_ENCODE = 0x40E4B7B8       # uint64_t (uint32_t engine_id, void *params) -> 1 on OK
     OS_MTX_UNLOCK = 0x40D31388        # (u32 *handle)
     OS_MTX_LOCK = 0x40D3139C          # (u32 *handle) -> 1 on success (blocking)
     OS_MTX_TIMEDLOCK = 0x40D313C0     # (u32 *handle, tmo) -> 1 on success; tmo 0 = poll (cbz w1 @0x401803cc)
@@ -452,6 +458,15 @@ class FW_HOOKS:
         (0x41029F40, 0x410360B4),
         (0x41029F68, 0x410360B4),
         (0x4102A46C, 0x410360B4),
+    )
+    # Still-JPEG hardware encoder callsites (BL 0x40E4B7B8); intentionally omits Job 2 (0x40E7A7E8 NEF preview)
+    # and Job 6 (0x40E7B570 160x120 thumbnail) so .NEF RAW stays 100% untouched with zero err 85 risk.
+    FILM_GRAIN_JPEG_SITES = (
+        (0x40E79E58, 0x40E4B7B8),  # Job 1: Main full-res JPEG
+        (0x40E7AA68, 0x40E4B7B8),  # Job 3: Secondary MPF preview embedded in .JPG
+        (0x40E7B0EC, 0x40E4B7B8),  # Job 4: Medium JPEG
+        (0x40E7B380, 0x40E4B7B8),  # Job 5: Small JPEG
+        (0x40E7E1EC, 0x40E4B7B8),  # Job 7: Alternate/single Main JPEG
     )
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),

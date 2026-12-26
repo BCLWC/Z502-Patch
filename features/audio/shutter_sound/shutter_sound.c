@@ -1,22 +1,18 @@
-/* z502-patch — Custom Electronic Shutter Sound Pro (Z50II C1.03).
+/* z502-patch — User-Supplied Custom Electronic Shutter Sound (Z50II C1.03).
  *
- * Pure-RO freestanding AArch64 module (zero .data, zero .bss).
+ * Pure-RO freestanding AArch64 module (zero .data, zero .bss, zero bundled audio).
  *
  * Features in native Setup -> Camera Sounds (0x2D3 -> 0x2D5):
- *   1. "Shutter Sound": Stock / Leica M / Classic DSLR / Film SLR + up to 5 named SD WAVs
- *   2. "SD Sounds 6-14" (auto-hidden when <=5 WAVs on card): up to 9 MORE named SD WAVs (total 14!)
- *   3. "Shutter Volume": independent Level 1..5 persisted in 0x0F0B
- *   4. Instant 1-shot audio preview via verified SOUND_PLAY_API(6, NULL) on menu selection
- *   5. Zero-lag architecture: SD scan/read runs ONCE on UI thread; 10 Hz CaptureService
- *      performs zero ongoing SD polling in steady state.
+ *   1. "Shutter Sound": Stock (Nikon) + up to 8 user-supplied named SD card WAVs
+ *      scanned from A:\CUSTOM_SOUND\ (fallback A:\)
+ *   2. "Shutter Volume": independent Level 1..5 persisted in 0x0F0B
+ *   3. Instant 1-shot audio preview via verified SOUND_PLAY_API(6, NULL) on menu selection
+ *   4. Zero-lag architecture: SD scan/read runs ONCE on UI thread; 10 Hz CaptureService
+ *      performs zero ongoing SD polling in steady state and allocates zero RAM on Stock.
  */
 #include "shutter_sound.h"
-#include "shutter_pcm.h"
 #include "z502_mem.h"
 #include "z502_persist.h"
-
-_Static_assert(Z502_SHUTTER_PCM_BYTES == Z502_SHUTTER_PRESET_BYTES,
-               "Preset PCM size mismatch");
 
 typedef unsigned long (*z502_heap_alloc_fn)(unsigned int bytes, unsigned int pool);
 typedef int (*z502_file_open_fn)(const char *path, unsigned int flags, unsigned int mode);
@@ -760,34 +756,16 @@ static void shutter_restore_fw_controls(volatile z502_shutter_ram_t *ram) {
     shutter_dmb();
 }
 
-static int shutter_needs_reapply(volatile const z502_shutter_ram_t *ram, unsigned int mode) {
-    static const unsigned int k_probe_offs[8] = {
-        0u, 64u, 512u, 1536u, 3072u, 4608u, 6144u, 7680u,
-    };
+static int shutter_needs_reapply(volatile const z502_shutter_ram_t *ram) {
     volatile const unsigned char *buf = &ram->custom_pcm[0];
     volatile const z502_shutter_slot_desc_t *hw =
         (volatile const z502_shutter_slot_desc_t *)(unsigned long)FW_SND_SLOT_BASE_VA;
     unsigned long pcm_va = (unsigned long)buf;
     unsigned int redir = ram->ext.slots_redirected;
-    unsigned int exp_len = (mode >= Z502_SHUTTER_SD_BASE)
-                           ? ram->ext.sd_pcm_len
-                           : Z502_SHUTTER_PRESET_BYTES;
-    unsigned int k, i;
+    unsigned int exp_len = ram->ext.sd_pcm_len;
+    unsigned int i;
 
     if (exp_len == 0u) return 1;
-
-    if (mode >= Z502_SHUTTER_MODE_LEICA && mode <= Z502_SHUTTER_MODE_FILM) {
-        const unsigned char *pcm = k_z502_shutter_presets[mode - 1u];
-        for (k = 0u; k < 8u; ++k) {
-            unsigned int off = k_probe_offs[k];
-            unsigned int exp = (unsigned int)pcm[off] |
-                               ((unsigned int)pcm[off + 1u] << 8u) |
-                               ((unsigned int)pcm[off + 2u] << 16u) |
-                               ((unsigned int)pcm[off + 3u] << 24u);
-            unsigned int got = *(volatile const unsigned int *)(unsigned long)(buf + off);
-            if (got != exp) return 1;
-        }
-    }
 
     for (i = 0u; i < (unsigned int)FW_SND_SLOT_COUNT; ++i) {
         if (hw[i].ptr != pcm_va ||
@@ -797,19 +775,6 @@ static int shutter_needs_reapply(volatile const z502_shutter_ram_t *ram, unsigne
         }
     }
     return 0;
-}
-
-static void shutter_apply_preset(volatile const z502_shutter_anchor_t *a,
-                                 volatile z502_shutter_ram_t *ram,
-                                 unsigned int mode) {
-    const unsigned char *pcm = k_z502_shutter_presets[mode - 1u];
-    z502_copy_to_vol(&ram->custom_pcm[0], pcm, Z502_SHUTTER_PRESET_BYTES);
-    z502_mem_dcache_clean((const void *)(unsigned long)&ram->custom_pcm[0],
-                          Z502_SHUTTER_PRESET_BYTES);
-    shutter_sync_slot_backups(ram);
-    shutter_redirect_dynamic_slots(ram, Z502_SHUTTER_PRESET_BYTES);
-    shutter_sync_fw_controls(a, ram);
-    ram->ext.active_pcm_crc32 = shutter_crc32_fast(pcm, Z502_SHUTTER_PRESET_BYTES);
 }
 
 static void shutter_apply_sd_slots(volatile const z502_shutter_anchor_t *a,
@@ -824,8 +789,8 @@ static void shutter_apply_sd_slots(volatile const z502_shutter_anchor_t *a,
 
 static void shutter_restore_stock(volatile z502_shutter_ram_t *ram) {
     unsigned int zero_len = ram->ext.active_pcm_len;
-    if (zero_len == 0u || zero_len > Z502_SHUTTER_PRESET_BYTES) {
-        zero_len = Z502_SHUTTER_PRESET_BYTES;
+    if (zero_len == 0u || zero_len > 8192u) {
+        zero_len = 8192u;
     }
     shutter_restore_dynamic_slots(ram);
     shutter_restore_fw_controls(ram);
@@ -867,7 +832,7 @@ static void shutter_poll_hotkey(volatile z502_shutter_anchor_t *a,
     if (hold < 255u) hold += 1u;
     if (hold >= Z502_SHUTTER_HOLD_TICKS) {
         unsigned int total_modes = Z502_SHUTTER_BUILTIN_COUNT + (ram ? ram->cat.count : 0u);
-        unsigned int next_mode = (a->mode + 1u) % total_modes;
+        unsigned int next_mode = (total_modes > 1u) ? ((a->mode + 1u) % total_modes) : Z502_SHUTTER_MODE_STOCK;
         a->key_state = upper | hold | 0x100u;
         a->mode = next_mode;
         if (next_mode >= Z502_SHUTTER_SD_BASE && ram) {
@@ -876,6 +841,8 @@ static void shutter_poll_hotkey(volatile z502_shutter_anchor_t *a,
             unsigned int res = shutter_load_sd_slot(ram, next_mode - Z502_SHUTTER_SD_BASE);
             ks_set_sd_status(a, res);
             ram->ext.sd_busy = 0u;
+        } else {
+            ks_set_sd_status(a, Z502_SHUTTER_SD_IDLE);
         }
         persist_save_mode(next_mode);
         if (ram) ram->ext.persist_saves += 1u;
@@ -892,37 +859,40 @@ static void shutter_select_mode_from_ui(unsigned int target_mode) {
     volatile z502_shutter_ram_t *ram;
     shutter_init_anchor_if_needed(a);
     if (target_mode > Z502_SHUTTER_MODE_MAX) target_mode = Z502_SHUTTER_MODE_STOCK;
-    ram = shutter_ensure_ram(a);
 
-    if (target_mode >= Z502_SHUTTER_SD_BASE && ram) {
-        unsigned int res;
-        ram->ext.sd_busy = 1u;
-        shutter_dmb();
-        if (!ram->cat.scanned) {
-            shutter_scan_sd_catalog(ram);
+    if (target_mode >= Z502_SHUTTER_SD_BASE) {
+        ram = shutter_ensure_ram(a);
+        if (ram) {
+            unsigned int res;
+            ram->ext.sd_busy = 1u;
+            shutter_dmb();
+            if (!ram->cat.scanned) {
+                shutter_scan_sd_catalog(ram);
+            }
+            res = shutter_load_sd_slot(ram, target_mode - Z502_SHUTTER_SD_BASE);
+            ks_set_sd_status(a, res);
+            a->mode = target_mode;
+            ram->ext.boot_sd_tries = SH_BOOT_SD_MAX_TRIES;
+            if (res == Z502_SHUTTER_SD_OK) {
+                a->key_state |= Z502_SHUTTER_KS_PREVIEW_BIT;
+            }
+            ram->ext.sd_busy = 0u;
+        } else {
+            a->mode = Z502_SHUTTER_MODE_STOCK;
+            ks_set_sd_status(a, Z502_SHUTTER_SD_IDLE);
         }
-        res = shutter_load_sd_slot(ram, target_mode - Z502_SHUTTER_SD_BASE);
-        ks_set_sd_status(a, res);
-        a->mode = target_mode;
-        ram->ext.boot_sd_tries = SH_BOOT_SD_MAX_TRIES;
-        if (res == Z502_SHUTTER_SD_OK) {
-            a->key_state |= Z502_SHUTTER_KS_PREVIEW_BIT;
-        }
-        ram->ext.sd_busy = 0u;
     } else {
-        a->mode = target_mode;
+        ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
+        a->mode = Z502_SHUTTER_MODE_STOCK;
         ks_set_sd_status(a, Z502_SHUTTER_SD_IDLE);
-        if (target_mode != Z502_SHUTTER_MODE_STOCK) {
-            a->key_state |= Z502_SHUTTER_KS_PREVIEW_BIT;
-        }
     }
 
-    persist_save_mode(target_mode);
+    persist_save_mode(a->mode);
     if (ram) ram->ext.persist_saves += 1u;
     shutter_dmb();
 }
 
-/* ---- Primary Menu Row: "Shutter Sound" (0..3 built-in + SD WAVs 1..5) ---- */
+/* ---- Single Menu Row: "Shutter Sound" (Stock + up to 8 user SD WAVs) ---- */
 
 __attribute__((used))
 void z502_shutter_sound_menu_open(void) {
@@ -946,8 +916,8 @@ unsigned int z502_shutter_sound_menu_count(void) {
     shutter_init_anchor_if_needed(a);
     ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
     if (ram) {
-        sd_show = (ram->cat.count > Z502_SHUTTER_SD_BANK1_MAX)
-                  ? Z502_SHUTTER_SD_BANK1_MAX : ram->cat.count;
+        sd_show = (ram->cat.count > Z502_SHUTTER_SD_MAX_SLOTS)
+                  ? Z502_SHUTTER_SD_MAX_SLOTS : ram->cat.count;
     }
     return Z502_SHUTTER_BUILTIN_COUNT + sd_show;
 }
@@ -956,10 +926,7 @@ __attribute__((used))
 unsigned int z502_shutter_sound_menu_get(void) {
     volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
     shutter_init_anchor_if_needed(a);
-    if (a->mode < Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_BANK1_MAX) {
-        return a->mode;
-    }
-    return 0u; /* bank2 active -> cursor defaults cleanly when opening bank1 */
+    return (a->mode <= Z502_SHUTTER_MODE_MAX) ? a->mode : Z502_SHUTTER_MODE_STOCK;
 }
 
 __attribute__((used))
@@ -986,6 +953,9 @@ const char *z502_shutter_sound_menu_short(unsigned int idx) {
     if (ks_get_sd_status(a->key_state) == Z502_SHUTTER_SD_BAD_WAV) {
         return "WAV Err";
     }
+    if (ks_get_sd_status(a->key_state) == Z502_SHUTTER_SD_NOT_FOUND) {
+        return (const char *)0;
+    }
     ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
     if (ram && (actual - Z502_SHUTTER_SD_BASE) < ram->cat.count) {
         return (const char *)(unsigned long)ram->cat.short_names[actual - Z502_SHUTTER_SD_BASE];
@@ -995,95 +965,10 @@ const char *z502_shutter_sound_menu_short(unsigned int idx) {
 
 __attribute__((used))
 void z502_shutter_sound_menu_pick(unsigned int idx) {
-    if (idx >= Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_BANK1_MAX) {
+    if (idx > Z502_SHUTTER_MODE_MAX) {
         idx = Z502_SHUTTER_MODE_STOCK;
     }
     shutter_select_mode_from_ui(idx);
-}
-
-/* ---- Overflow Menu Row: "SD Sounds 6-14" (auto-hidden when <=5 WAVs) ---- */
-
-__attribute__((used))
-unsigned int z502_shutter_sound_sd2_visible(void) {
-    volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
-    volatile z502_shutter_ram_t *ram;
-    shutter_init_anchor_if_needed(a);
-    ram = shutter_ensure_ram(a);
-    if (!ram) return 0u;
-    if (!ram->cat.scanned && ram->ext.sd_busy == 0u) {
-        ram->ext.sd_busy = 1u;
-        shutter_dmb();
-        shutter_scan_sd_catalog(ram);
-        ram->ext.sd_busy = 0u;
-        shutter_dmb();
-    }
-    return (ram->cat.count > Z502_SHUTTER_SD_BANK1_MAX) ? 1u : 0u;
-}
-
-__attribute__((used))
-void z502_shutter_sound_sd2_open(void) {
-    z502_shutter_sound_menu_open();
-}
-
-__attribute__((used))
-unsigned int z502_shutter_sound_sd2_count(void) {
-    volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
-    volatile z502_shutter_ram_t *ram;
-    shutter_init_anchor_if_needed(a);
-    ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
-    if (ram && ram->cat.count > Z502_SHUTTER_SD_BANK1_MAX) {
-        unsigned int extra = ram->cat.count - Z502_SHUTTER_SD_BANK1_MAX;
-        return (extra <= Z502_SHUTTER_SD_BANK2_MAX) ? extra : Z502_SHUTTER_SD_BANK2_MAX;
-    }
-    return 1u;
-}
-
-__attribute__((used))
-unsigned int z502_shutter_sound_sd2_get(void) {
-    volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
-    unsigned int base2 = Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_BANK1_MAX;
-    shutter_init_anchor_if_needed(a);
-    if (a->mode >= base2 && a->mode <= Z502_SHUTTER_MODE_MAX) {
-        return a->mode - base2;
-    }
-    return 0u;
-}
-
-__attribute__((used))
-const char *z502_shutter_sound_sd2_option_label(unsigned int idx) {
-    volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
-    volatile z502_shutter_ram_t *ram;
-    unsigned int sd_idx = Z502_SHUTTER_SD_BANK1_MAX + idx;
-    ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
-    if (ram && sd_idx < ram->cat.count) {
-        return (const char *)(unsigned long)ram->cat.disp_names[sd_idx];
-    }
-    return (const char *)0;
-}
-
-__attribute__((used))
-const char *z502_shutter_sound_sd2_short(unsigned int idx) {
-    volatile z502_shutter_anchor_t *a = z502_shutter_anchor();
-    volatile z502_shutter_ram_t *ram;
-    unsigned int base2 = Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_BANK1_MAX;
-    (void)idx;
-    shutter_init_anchor_if_needed(a);
-    ram = (a->ram_va != 0ul) ? (volatile z502_shutter_ram_t *)a->ram_va : (volatile z502_shutter_ram_t *)0;
-    if (a->mode >= base2 && a->mode <= Z502_SHUTTER_MODE_MAX) {
-        if (ks_get_sd_status(a->key_state) == Z502_SHUTTER_SD_BAD_WAV) return "WAV Err";
-        if (ram && (a->mode - Z502_SHUTTER_SD_BASE) < ram->cat.count) {
-            return (const char *)(unsigned long)ram->cat.short_names[a->mode - Z502_SHUTTER_SD_BASE];
-        }
-    }
-    return (const char *)0;
-}
-
-__attribute__((used))
-void z502_shutter_sound_sd2_pick(unsigned int idx) {
-    unsigned int target = Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_BANK1_MAX + idx;
-    if (target <= Z502_SHUTTER_MODE_MAX) {
-        shutter_select_mode_from_ui(target);
-    }
 }
 
 /* ---- Independent Menu Row: "Shutter Volume" (Level 1..5) ---- */
@@ -1147,7 +1032,20 @@ void z502_shutter_sound_tick(void) {
 
     target = (a->mode <= Z502_SHUTTER_MODE_MAX) ? a->mode : Z502_SHUTTER_MODE_STOCK;
 
-    if (target != Z502_SHUTTER_MODE_STOCK && !ram) {
+    if (target == Z502_SHUTTER_MODE_STOCK) {
+        if (a->applied_mode != Z502_SHUTTER_MODE_STOCK) {
+            if (ram) shutter_restore_stock(ram);
+            a->applied_mode = Z502_SHUTTER_MODE_STOCK;
+            a->restore_count += 1u;
+            a->key_state &= ~Z502_SHUTTER_KS_PREVIEW_BIT;
+            if (ram) ram->ext.verify_div = 0u;
+            shutter_dmb();
+        }
+        shutter_publish_diag(a, ram);
+        return;
+    }
+
+    if (!ram) {
         ram = shutter_ensure_ram(a);
         if (!ram) {
             shutter_publish_diag(a, (volatile const z502_shutter_ram_t *)0);
@@ -1155,7 +1053,7 @@ void z502_shutter_sound_tick(void) {
         }
     }
 
-    if (target >= Z502_SHUTTER_SD_BASE) {
+    {
         unsigned int sd_st = ks_get_sd_status(a->key_state);
 
         if (sd_st == Z502_SHUTTER_SD_PENDING && ram->ext.sd_pcm_len == 0u) {
@@ -1192,7 +1090,7 @@ void z502_shutter_sound_tick(void) {
                 unsigned int div = ram->ext.verify_div + 1u;
                 if (div >= Z502_SHUTTER_VERIFY_DIV) {
                     ram->ext.verify_div = 0u;
-                    if (shutter_needs_reapply(ram, target)) {
+                    if (shutter_needs_reapply(ram)) {
                         shutter_apply_sd_slots(a, ram);
                         a->apply_count += 1u;
                         shutter_dmb();
@@ -1213,41 +1111,5 @@ void z502_shutter_sound_tick(void) {
             shutter_dmb();
         }
         shutter_publish_diag(a, ram);
-        return;
     }
-
-    /* Built-in modes (Stock / Leica / DSLR / Film) */
-    if (target != a->applied_mode) {
-        if (target == Z502_SHUTTER_MODE_STOCK) {
-            if (ram) shutter_restore_stock(ram);
-            a->applied_mode = Z502_SHUTTER_MODE_STOCK;
-            a->restore_count += 1u;
-            a->key_state &= ~Z502_SHUTTER_KS_PREVIEW_BIT;
-        } else {
-            shutter_apply_preset(a, ram, target);
-            a->applied_mode = target;
-            a->apply_count += 1u;
-        }
-        if (ram) ram->ext.verify_div = 0u;
-        shutter_dmb();
-    } else if (target != Z502_SHUTTER_MODE_STOCK && ram) {
-        unsigned int div = ram->ext.verify_div + 1u;
-        if (div >= Z502_SHUTTER_VERIFY_DIV) {
-            ram->ext.verify_div = 0u;
-            if (shutter_needs_reapply(ram, target)) {
-                shutter_apply_preset(a, ram, target);
-                a->apply_count += 1u;
-                shutter_dmb();
-            } else {
-                shutter_sync_fw_controls(a, ram);
-            }
-        } else {
-            ram->ext.verify_div = div;
-        }
-    }
-
-    if (ram) {
-        shutter_maybe_play_preview(a, ram);
-    }
-    shutter_publish_diag(a, ram);
 }

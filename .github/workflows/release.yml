@@ -37,10 +37,17 @@ jobs:
           else
             NOTES_ARGS+=(--generate-notes)
           fi
+          PRE_ARGS=()
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*|*-test*)
+              PRE_ARGS+=(--prerelease)
+              ;;
+          esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$DIR"/*.zplugin "$DIR"/SHA256SUMS.txt --clobber
           else
             gh release create "$TAG" "$DIR"/*.zplugin "$DIR"/SHA256SUMS.txt \
               --title "$TAG" \
+              "${PRE_ARGS[@]}" \
               "${NOTES_ARGS[@]}"
           fi

@@ -53,6 +53,7 @@
 
 /* ---- Multi-Face Priority AF & Live CV Frame Probe ---- */
 #define FW_FACE_PRIO_ANCHOR_SLOT  0x129u          /* TEXT_INIT slot 297 (51B buf for face_priority anchor) */
+#define FW_FILM_GRAIN_ANCHOR_SLOT 0x125u          /* TEXT_INIT slot 293 (51B buf for film_grain anchor) */
 #define FW_CV_SVC_STATE_VA        0x0A03CF34F0ULL /* CvAlgorithmService singleton */
 #define FW_CV_SELECTION_LIST_VA   0x0A03CF3EA0ULL /* 0x0A03CF34F0 + 0x9B0 (0xB84 B) */
 #define FW_SUBJECT_DB_PTR_VA      0x0A03CF5258ULL /* SubjectDb** */
@@ -68,6 +69,7 @@
 #define FW_PERSIST_WORD1_CAND_VA  0x0A03E6A1C4ULL /* item 0x0F0B (1 B in u32 cell) */
 #define FW_PERSIST_WORD2_CAND_VA  0x0A03E6A218ULL /* item 0x0F20 (1 B in u32 cell) */
 #define FW_PERSIST_WORD3_CAND_VA  0x0A03E6A248ULL /* item 0x0F2C (1 B in u32 cell) */
+#define FW_PERSIST_WORD4_CAND_VA  0x0A03E6A3D4ULL /* item 0x0F4B (1 B in u32 cell) */
 
 /* ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ---- */
 #define FW_AI_MODELS_STATE_VA     0x0A0340BFF0ULL /* u32 sync word: last 4 B of slot 0xC3 (boot-cleared) */
@@ -84,8 +86,10 @@
 /* ---- Verified firmware functions ---- */
 #define FW_FN_HEAP_ALLOC          0x40D31130ULL /* w0=bytes, w1=pool */
 #define FW_FN_HEAP_FREE           0x40D31170ULL
+#define FW_FN_DCACHE_CVAC         0x40D305E0ULL /* (va, len): clean-only dc cvac + dsb sy (< 0x88000) */
 #define FW_FN_DCACHE_CIVAC        0x40D3070CULL
-#define FW_FN_DCACHE_CLEAN        0x40D306F0ULL /* (va, len): used by stock IPU loader after model copy */
+#define FW_FN_DCACHE_CLEAN        0x40D306F0ULL /* (va, len): clean+invalidate dc civac + dsb sy (< 0x88000) */
+#define FW_FN_HW_JPEG_ENCODE      0x40E4B7B8ULL /* uint64_t (uint32_t engine_id, void *params) -> 1 on OK */
 #define FW_FN_OS_MTX_UNLOCK       0x40D31388ULL /* (u32 *handle) */
 #define FW_FN_OS_MTX_LOCK         0x40D3139CULL /* (u32 *handle) -> 1 on success (blocking) */
 #define FW_FN_OS_MTX_TIMEDLOCK    0x40D313C0ULL /* (u32 *handle, int tmo) -> 1 on success; tmo 0 = poll */
