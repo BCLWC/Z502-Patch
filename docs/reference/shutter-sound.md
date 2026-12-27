@@ -13,7 +13,7 @@
   1. `Shutter Sound`（`0x4B00`，槽 280/281）：4 档内置（`Stock / Leica M / Classic DSLR / Film SLR`）+ SD 卡第 1–5 个真实 WAV 文件名（主行右侧同时支持展示分页 2 的生效文件名）
   2. `SD Sounds 6-14`（`0x4B0A`，槽 282/283）：`is_visible_fn` 自动隐藏（≤ 5 个 WAV 时隐藏，6–14 个时显示第 6–14 个实名 WAV）
   3. `Shutter Volume`（`0x4B14`，槽 284/285）：`Level 1..Level 5 (Max)`，同步 `SND_SHUTTER_VOL_VA (0x0A03A20254)`
-  - 即时试听：通过原生 `SOUND_PLAY_API(6, NULL)`（`0x40E2CC14`）在切换非原厂音色或音量时触发 1 次试播，静音模式自动抑制
+  - 即时试听：通过原厂快门 PCM 槽接口 `0x40E2C590(6, 1, NULL)`（单次播放）在切换非原厂音色或音量时触发 1 次试播，静音模式自动抑制
 - SD 卡 WAV 关键硬件要点（2026-12-23 实机定位修复）：
   - 目录遍历：`0x402E5F4C / 0x402E5FFC / 0x402E604C`，优先扫描 `A:\CUSTOM_SOUND`，回退 `A:\`，过滤文件夹和 macOS `._*.wav`
   - 零卡顿架构：目录扫描与 WAV 加载仅在 UI 线程 `on_open` / `on_pick` 一次性执行，不在 `CaptureService` 10 Hz 任务里做持续 SD 轮询

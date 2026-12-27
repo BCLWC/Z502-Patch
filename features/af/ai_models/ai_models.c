@@ -20,6 +20,8 @@
 #include <stddef.h>
 #include "ai_models.h"
 #include "z502_mem.h"
+#include "z502_gate.h"
+#include "z502_menu_kit.h"
 #include "z502_persist.h"
 #include "z502_ui_api.h"
 
@@ -32,6 +34,9 @@ typedef void (*ai_dcache_clean_fn)(uint64_t va, uint32_t len);
 typedef uint32_t (*ai_mtx_timedlock_fn)(volatile uint32_t *h, int32_t tmo);
 typedef void (*ai_mtx_unlock_fn)(volatile uint32_t *h);
 typedef void (*ai_sleep_fn)(uint32_t ms);
+typedef uint32_t (*ai_dir_open_fn)(const char *path, int32_t *fd);
+typedef uint32_t (*ai_dir_next_fn)(int32_t fd, void *entry);
+typedef uint32_t (*ai_dir_close_fn)(int32_t fd);
 
 #define AI_HEAP_ALLOC   ((ai_heap_alloc_fn)(uintptr_t)FW_FN_HEAP_ALLOC)
 #define AI_HEAP_FREE    ((ai_heap_free_fn)(uintptr_t)FW_FN_HEAP_FREE)
@@ -42,6 +47,9 @@ typedef void (*ai_sleep_fn)(uint32_t ms);
 #define AI_MTX_TRYLOCK  ((ai_mtx_timedlock_fn)(uintptr_t)FW_FN_OS_MTX_TIMEDLOCK)
 #define AI_MTX_UNLOCK   ((ai_mtx_unlock_fn)(uintptr_t)FW_FN_OS_MTX_UNLOCK)
 #define AI_SLEEP_MS     ((ai_sleep_fn)(uintptr_t)FW_FN_OS_SLEEP_MS)
+#define AI_DIR_OPEN     ((ai_dir_open_fn)(uintptr_t)FW_FN_DIR_OPEN)
+#define AI_DIR_NEXT     ((ai_dir_next_fn)(uintptr_t)FW_FN_DIR_NEXT)
+#define AI_DIR_CLOSE    ((ai_dir_close_fn)(uintptr_t)FW_FN_DIR_CLOSE)
 #define AI_FILE_MODE_RO 0x20u
 
 #define AI_Z8M1_MAGIC      0x314D385Au /* "Z8M1" */
@@ -50,6 +58,19 @@ typedef void (*ai_sleep_fn)(uint32_t ms);
 #define AI_CMD_HEAD_BYTES  16u
 #define AI_MIN_ENTRIES     10u
 #define AI_MAX_ENTRIES     32u
+#define AI_DIR_ENTRY_BYTES 0x220u
+#define AI_DIR_NAME_OFF    0x0Eu
+#define AI_DIR_ATTR_OFF    0x20Eu
+#define AI_DIR_FOLDER_BIT  0x10u
+#define AI_DIR_END         0x80000030u
+#define AI_DIR_MAX_ITERS   128u
+#define AI_PROBE_BYTES     128u
+#define AI_SCAN_BUF_BYTES  (AI_DIR_ENTRY_BYTES + 64u)
+#define AI_BIRD_NAME_MAX   64u
+#define AI_MENU_FLAG_MAGIC 0xB17D5C00u
+#define AI_MENU_FLAG_MASK  0xFFFFFC00u
+#define AI_SCAN_DONE_BIRD  0x1u
+#define AI_SCAN_DONE_OTHER 0x2u
 
 typedef struct {
     uint64_t stock_va;
@@ -73,13 +94,27 @@ static const ai_spec_t k_spec[Z502_AI_SLOT_COUNT] = {
     { 0x424C0000ull, 750u, 0xB0u, 0x113E7Eu, 0xBA00C504u }, /* Vehicle */
 };
 
-/* Bird menu index 1..4 */
-static const ai_variant_t k_bird[4] = {
-    { "PCNNP744_V4.BIN",     4u, 0xB141D808u },
-    { "PCNNP744_V3.BIN",     3u, 0x1EDAC0E6u },
-    { "PCNNP744_V2.BIN",     2u, 0x4BAEC45Au },
-    { "PCNNP744_V3_CAL.BIN", 3u, 0xEBFCC41Eu },
+typedef struct {
+    ai_variant_t v;
+    const char *label;
+    const char *short_label;
+} ai_bird_known_t;
+
+/* Bird registry id 1..8, ordered by preference. The SD scan enables only the
+ * builds actually present and header-verified on the card; Word4 stores the id. */
+static const ai_bird_known_t k_bird_known[Z502_AI_BIRD_KNOWN_COUNT] = {
+    { { "PCNNP744_V4.BIN",      4u, 0xB141D808u }, "V4",     "V4"     },
+    { { "PCNNP744_V5_1.BIN",    6u, 0x73091AFEu }, "V5.1",   "V5.1"   },
+    { { "PCNNP744_V3_CAL.BIN",  3u, 0xEBFCC41Eu }, "V3 CAL", "V3C"    },
+    { { "PCNNP744_V2.BIN",      2u, 0x4BAEC45Au }, "V2",     "V2"     },
+    { { "PCNNP744_V3.BIN",      3u, 0x1EDAC0E6u }, "V3",     "V3"     },
+    { { "PCNNP744_V5_384.BIN",  5u, 0x4E8F4BCEu }, "V5-384", "V5-384" },
+    { { "PCNNP744_RADAR1.BIN",  6u, 0x8C00D73Fu }, "RADAR1", "RADAR1" },
+    { { "PCNNP744_TRUNK1.BIN",  8u, 0x3BDC278Fu }, "TRUNK1", "TRUNK1" },
 };
+
+/* Legacy Word2 bird codes (1=V4, 2=V3, 3=V2, 4=V3_CAL) -> registry ids */
+static const uint8_t k_bird_legacy_map[4] = { 1u, 5u, 4u, 3u };
 
 /* Optimized build for slots 1..4 */
 static const ai_variant_t k_opt[4] = {
@@ -170,18 +205,49 @@ static volatile uint32_t *ai_state(void) {
     return (volatile uint32_t *)(uintptr_t)FW_AI_MODELS_STATE_VA;
 }
 
+static void state_store(uint32_t st) {
+    if (((st >> Z502_AI_ST_SYNC_SHIFT) & Z502_AI_ALL_SLOTS) == Z502_AI_ALL_SLOTS) {
+        st &= ~Z502_AI_ST_FRESH_BIT;
+    }
+    *ai_state() = st;
+}
+
 static uint32_t state_load(void) {
     uint32_t st = *ai_state();
     if ((st & Z502_AI_ST_MAGIC_MASK) != Z502_AI_ST_MAGIC) {
-        st = Z502_AI_ST_MAGIC;
-        *ai_state() = st;
+        st = Z502_AI_ST_MAGIC | Z502_AI_ST_FRESH_BIT;
+        state_store(st);
     }
     return st;
 }
 
 static uint32_t bird_sel(void) {
-    uint32_t v = z502_persist_get_field_w2(Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
-    return (v < Z502_AI_BIRD_COUNT) ? v : 0u;
+    uint32_t id = z502_persist_get_field_w4(
+        Z502_PERSIST_W4_AI_BIRD_ID_SHIFT, Z502_PERSIST_W4_AI_BIRD_ID_MASK, 0u);
+    if (id >= 1u && id <= Z502_AI_BIRD_KNOWN_COUNT) {
+        return id;
+    }
+    uint32_t legacy = z502_persist_get_field_w2(
+        Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
+    if (legacy >= 1u && legacy <= 4u) {
+        uint32_t mapped = k_bird_legacy_map[legacy - 1u];
+        z502_persist_set_field_w4(
+            Z502_PERSIST_W4_AI_BIRD_ID_SHIFT, Z502_PERSIST_W4_AI_BIRD_ID_MASK, mapped);
+        z502_persist_set_field_w2(
+            Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
+        uint32_t st = state_load();
+        st &= ~(1u << Z502_AI_ST_SYNC_SHIFT);
+        state_store(st);
+        return mapped;
+    }
+    return 0u;
+}
+
+static void bird_clear_sel(void) {
+    z502_persist_set_field_w4(
+        Z502_PERSIST_W4_AI_BIRD_ID_SHIFT, Z502_PERSIST_W4_AI_BIRD_ID_MASK, 0u);
+    z502_persist_set_field_w2(
+        Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
 }
 
 static uint32_t other_sel(void) {
@@ -193,7 +259,7 @@ static uint32_t other_sel(void) {
 static const ai_variant_t *want_variant(uint32_t slot) {
     if (slot == Z502_AI_SLOT_BIRD) {
         uint32_t b = bird_sel();
-        return b ? &k_bird[b - 1u] : (const ai_variant_t *)0;
+        return b ? &k_bird_known[b - 1u].v : (const ai_variant_t *)0;
     }
     if (slot >= Z502_AI_SLOT_COUNT) {
         return (const ai_variant_t *)0;
@@ -272,6 +338,15 @@ static int ipu_lock(void) {
     return 0;
 }
 
+/** 单次非阻塞尝试获取 IPU 互斥锁，供回滚恢复原厂路径使用，不阻塞 CaptureService。 */
+static int ipu_trylock(void) {
+    volatile uint32_t *h = (volatile uint32_t *)(uintptr_t)FW_IPU_MTX_SVC_VA;
+    if (*h == 0u) {
+        return 0;
+    }
+    return (AI_MTX_TRYLOCK(h, 0) != 0u) ? 1 : 0;
+}
+
 static void ipu_unlock(void) {
     AI_MTX_UNLOCK((volatile uint32_t *)(uintptr_t)FW_IPU_MTX_SVC_VA);
 }
@@ -281,8 +356,9 @@ static void rom_to_slot(const ai_spec_t *sp, uint64_t slot_va) {
     AI_DCACHE_CLEAN(slot_va + sp->hoff, sp->plen);
 }
 
+/** 回滚/切回标准时使用单次非阻塞加锁恢复原厂 ROM，避免 BUSY 阻塞 CaptureService。 */
 static int restore_stock(const ai_spec_t *sp, uint64_t slot_va) {
-    if (!ipu_lock()) {
+    if (!ipu_trylock()) {
         return Z502_AI_ERR_BUSY;
     }
     rom_to_slot(sp, slot_va);
@@ -431,13 +507,16 @@ static int apply_file(const ai_spec_t *sp, const ai_variant_t *v, uint64_t slot_
     return rc;
 }
 
-static int sync_slot(uint32_t slot) {
+static int sync_slot(uint32_t slot, int skip_cur_crc) {
     const ai_spec_t *sp = &k_spec[slot];
     const ai_variant_t *v = want_variant(slot);
     uint64_t slot_va = 0ull;
     int rc = resolve_slot(sp, &slot_va);
     if (rc != Z502_AI_OK) {
         return rc;
+    }
+    if (skip_cur_crc) {
+        return v ? apply_file(sp, v, slot_va) : Z502_AI_OK;
     }
     uint32_t cur = crc_update(0u, (const volatile uint8_t *)(uintptr_t)(slot_va + sp->hoff), sp->plen);
     if (cur == (v ? v->crc : sp->stock_crc)) {
@@ -449,12 +528,15 @@ static int sync_slot(uint32_t slot) {
 /* ------------------------------------------------------------- tick/menu */
 
 void z502_ai_models_tick(void) {
+    if (z502_gate_state()->ticks < Z502_AI_BOOT_GRACE_TICKS) {
+        return;
+    }
     uint32_t st = state_load();
     uint32_t synced = (st >> Z502_AI_ST_SYNC_SHIFT) & Z502_AI_ALL_SLOTS;
 
     if (mem32(FW_IPU_LOAD_CNT_VA) < FW_IPU_MIN_LOAD_COUNT) {
         if (synced) {
-            *ai_state() = st & ~(Z502_AI_ALL_SLOTS << Z502_AI_ST_SYNC_SHIFT);
+            state_store(st & ~(Z502_AI_ALL_SLOTS << Z502_AI_ST_SYNC_SHIFT));
         }
         return;
     }
@@ -467,57 +549,81 @@ void z502_ai_models_tick(void) {
         slot++;
     }
     uint32_t live = (st >> Z502_AI_ST_LIVE_SHIFT) & Z502_AI_ALL_SLOTS;
+    uint32_t slot_live = (live >> slot) & 1u;
+    uint32_t fresh = (st & Z502_AI_ST_FRESH_BIT) != 0u ? 1u : 0u;
+    const ai_variant_t *want = want_variant(slot);
     /* Fast boot path: Nikon's IPU loader just populated DRAM from stock ROM.
-     * If this slot wants Stock (want_variant == NULL) and wasn't dirtied by a live
-     * menu switch, mark synced immediately instead of CRC-scanning 6.7 MB at boot! */
-    if (want_variant(slot) == NULL && ((live >> slot) & 1u) == 0u) {
+     * If this slot wants Stock (want == NULL) and wasn't dirtied by a live
+     * menu switch or rollback, mark synced immediately instead of CRC-scanning! */
+    if (want == NULL && slot_live == 0u) {
         st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
-        *ai_state() = st;
+        state_store(st);
         return;
     }
-    int rc = sync_slot(slot);
+    int is_rollback = (want == NULL) ? 1 : 0;
+    int rc = sync_slot(slot, fresh && slot_live == 0u);
     st = state_load();
-    live = (st >> Z502_AI_ST_LIVE_SHIFT) & Z502_AI_ALL_SLOTS;
-    uint32_t retry = (st >> Z502_AI_ST_RETRY_SHIFT) & 0xFu;
+    uint32_t retry = (st >> Z502_AI_ST_RETRY_SHIFT) & Z502_AI_ST_RETRY_MASK;
+
+    if (rc == Z502_AI_OK) {
+        st &= ~(Z502_AI_ST_RETRY_MASK << Z502_AI_ST_RETRY_SHIFT);
+        st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
+        st &= ~((1u << slot) << Z502_AI_ST_LIVE_SHIFT);
+        st &= ~(Z502_AI_ST_ERR_MASK << Z502_AI_ST_ERR_SHIFT);
+        state_store(st);
+        return;
+    }
+
+    if (is_rollback) {
+        /* 回滚/切回标准阶段：BUSY 保持 sync=0 且 live=1，下拍非阻塞继续尝试；
+         * 池范围/描述符/槽头等不可恢复结构错误则标为已同步并终止重试，避免死循环。 */
+        st &= ~(Z502_AI_ST_RETRY_MASK << Z502_AI_ST_RETRY_SHIFT);
+        st = (st & ~(Z502_AI_ST_ERR_MASK << Z502_AI_ST_ERR_SHIFT)) |
+             (((uint32_t)rc & Z502_AI_ST_ERR_MASK) << Z502_AI_ST_ERR_SHIFT);
+        if (rc != Z502_AI_ERR_BUSY) {
+            st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
+            st &= ~((1u << slot) << Z502_AI_ST_LIVE_SHIFT);
+        }
+        state_store(st);
+        return;
+    }
 
     if (rc == Z502_AI_ERR_BUSY && retry < Z502_AI_MAX_BUSY_RETRY) {
-        st = (st & ~(0xFu << Z502_AI_ST_RETRY_SHIFT)) | ((retry + 1u) << Z502_AI_ST_RETRY_SHIFT);
-        *ai_state() = st;
+        st = (st & ~(Z502_AI_ST_RETRY_MASK << Z502_AI_ST_RETRY_SHIFT)) |
+             ((retry + 1u) << Z502_AI_ST_RETRY_SHIFT);
+        state_store(st);
         return;                                /* try again next tick */
     }
-    st &= ~(0xFu << Z502_AI_ST_RETRY_SHIFT);
-    st |= (1u << slot) << Z502_AI_ST_SYNC_SHIFT;
-    st &= ~((1u << slot) << Z502_AI_ST_LIVE_SHIFT);
-    if (rc != Z502_AI_OK) {
-        st = (st & ~(0xFu << Z502_AI_ST_ERR_SHIFT)) |
-             (((uint32_t)rc & 0xFu) << Z502_AI_ST_ERR_SHIFT);
-        if ((live >> slot) & 1u) {
-            /* User just picked a model that could not be applied: show "Stock"
-             * again in the menu and roll the affected slots back to ROM. */
-            if (slot == Z502_AI_SLOT_BIRD) {
-                z502_persist_set_field_w2(Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
-                st &= ~(1u << Z502_AI_ST_SYNC_SHIFT);
-            } else {
-                z502_persist_set_field_w2(Z502_PERSIST_W2_AI_OTHER_SHIFT, Z502_PERSIST_W2_AI_OTHER_MASK, 0u);
-                st &= ~(Z502_AI_OTHER_SLOTS << Z502_AI_ST_SYNC_SHIFT);
-                st &= ~(Z502_AI_OTHER_SLOTS << Z502_AI_ST_LIVE_SHIFT);
-            }
-        }
+    st &= ~(Z502_AI_ST_RETRY_MASK << Z502_AI_ST_RETRY_SHIFT);
+    st = (st & ~(Z502_AI_ST_ERR_MASK << Z502_AI_ST_ERR_SHIFT)) |
+         (((uint32_t)rc & Z502_AI_ST_ERR_MASK) << Z502_AI_ST_ERR_SHIFT);
+    if (slot == Z502_AI_SLOT_BIRD) {
+        /* 鸟类自定义模型同步失败：清零选择并进入回滚待恢复状态（sync=0, live=1） */
+        bird_clear_sel();
+        st &= ~(1u << Z502_AI_ST_SYNC_SHIFT);
+        st |= (1u << Z502_AI_ST_LIVE_SHIFT);
+        st &= ~Z502_AI_ST_FRESH_BIT;
     } else {
-        st &= ~(0xFu << Z502_AI_ST_ERR_SHIFT);
+        /* 其他对象自定义模型同步失败（含开机自动同步与菜单切换）：
+         * 清零 Word2 并令全部 OTHER_SLOTS 进入回滚待恢复状态，确保已写入槽位恢复回原厂 ROM。 */
+        z502_persist_set_field_w2(Z502_PERSIST_W2_AI_OTHER_SHIFT, Z502_PERSIST_W2_AI_OTHER_MASK, 0u);
+        st &= ~(Z502_AI_OTHER_SLOTS << Z502_AI_ST_SYNC_SHIFT);
+        st |= (Z502_AI_OTHER_SLOTS << Z502_AI_ST_LIVE_SHIFT);
+        st &= ~Z502_AI_ST_FRESH_BIT;
     }
-    *ai_state() = st;
+    state_store(st);
 }
 
 static void mark_dirty(uint32_t mask) {
     uint32_t st = state_load();
     st &= ~(mask << Z502_AI_ST_SYNC_SHIFT);
     st |= mask << Z502_AI_ST_LIVE_SHIFT;
-    st &= ~(0xFu << Z502_AI_ST_RETRY_SHIFT);
-    *ai_state() = st;
+    st &= ~(Z502_AI_ST_RETRY_MASK << Z502_AI_ST_RETRY_SHIFT);
+    st &= ~Z502_AI_ST_FRESH_BIT;
+    state_store(st);
 }
 
-/* ---- Dynamic SD presence probing (only show models actually on the card) ---- */
+/* ---- Dynamic SD discovery (Bird: scan dirs + header-verify registered builds) ---- */
 
 static int ai_is_zh(void) {
     return fw_ui_language() == FW_LANG_ZH;
@@ -532,20 +638,147 @@ static int file_exists_on_sd(const char *name) {
     return 0;
 }
 
+static uint32_t ascii_lower(uint32_t c) {
+    return (c >= 'A' && c <= 'Z') ? (c + 32u) : c;
+}
+
+static int name_eq_nocase(const char *a, const char *b) {
+    while (*a && *b) {
+        if (ascii_lower((uint8_t)*a) != ascii_lower((uint8_t)*b)) {
+            return 0;
+        }
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int forbidden_name_char(uint32_t c) {
+    return c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' ||
+           c == '"' || c == '<' || c == '>' || c == '|';
+}
+
+/* Registry names are all longer than 13 chars, so exFAT emits wide LFN entries. */
+static int parse_dir_entry_name(const uint8_t *entry, char out_name[AI_BIRD_NAME_MAX]) {
+    uint32_t i;
+    if (entry[AI_DIR_NAME_OFF] == 0u && entry[AI_DIR_NAME_OFF + 1u] == 0u) {
+        return 0;
+    }
+    for (i = 0u; i < AI_BIRD_NAME_MAX; i++) {
+        uint32_t c = (uint32_t)entry[AI_DIR_NAME_OFF + 2u * i] |
+                     ((uint32_t)entry[AI_DIR_NAME_OFF + 2u * i + 1u] << 8u);
+        if (c == 0u) {
+            out_name[i] = '\0';
+            return (i != 0u && out_name[0] != '.');
+        }
+        if (c < 32u || c > 126u || forbidden_name_char(c) || i == AI_BIRD_NAME_MAX - 1u) {
+            return 0;
+        }
+        out_name[i] = (char)c;
+    }
+    return 0;
+}
+
+static int bird_registry_index(const char *name) {
+    for (uint32_t i = 0u; i < Z502_AI_BIRD_KNOWN_COUNT; i++) {
+        if (name_eq_nocase(k_bird_known[i].v.name, name)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+/* Lightweight header check for menu discovery: Z8M1 header + 16-byte cmd prefix. */
+static int probe_bird_header(const ai_spec_t *sp, const ai_variant_t *v, uint8_t *buf) {
+    const volatile uint8_t *rom_pay =
+        (const volatile uint8_t *)(uintptr_t)(sp->stock_va + sp->hoff);
+    uint32_t got = 0u;
+    int fd = open_model(v->name);
+    if (fd < 0) {
+        return 0;
+    }
+    z502_zero_vol((volatile unsigned char *)buf, AI_PROBE_BYTES);
+    z502_mem_dcache_civac(buf, AI_PROBE_BYTES);
+    int rr = AI_FILE_READ(fd, buf, AI_Z8M1_HDR_BYTES + AI_CMD_HEAD_BYTES, &got);
+    z502_mem_dcache_civac(buf, AI_PROBE_BYTES);
+    (void)AI_FILE_CLOSE(fd);
+    if (rr < 0 || got < AI_Z8M1_HDR_BYTES + AI_CMD_HEAD_BYTES) {
+        return 0;
+    }
+    if (check_file_hdr(buf, got, sp, v) != AI_Z8M1_HDR_BYTES) {
+        return 0;
+    }
+    for (uint32_t i = 0u; i < AI_CMD_HEAD_BYTES; i++) {
+        if (buf[AI_Z8M1_HDR_BYTES + i] != rom_pay[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void scan_bird_fd(int32_t fd, uint32_t *mask,
+                         uint8_t *entry_buf, const ai_spec_t *sp) {
+    for (uint32_t iter = 0u; iter < AI_DIR_MAX_ITERS; iter++) {
+        char cand[AI_BIRD_NAME_MAX];
+        z502_zero_vol((volatile unsigned char *)entry_buf, AI_DIR_ENTRY_BYTES);
+        z502_mem_dcache_civac(entry_buf, AI_DIR_ENTRY_BYTES);
+        uint32_t status = AI_DIR_NEXT(fd, entry_buf);
+        z502_mem_dcache_civac(entry_buf, AI_DIR_ENTRY_BYTES);
+        if (status == AI_DIR_END || status != 0u) {
+            break;
+        }
+        if ((entry_buf[AI_DIR_ATTR_OFF] & AI_DIR_FOLDER_BIT) != 0u) {
+            continue;
+        }
+        if (!parse_dir_entry_name(entry_buf, cand)) {
+            continue;
+        }
+        int idx = bird_registry_index(cand);
+        if (idx < 0 || ((*mask >> (uint32_t)idx) & 1u) != 0u) {
+            continue;
+        }
+        if (probe_bird_header(sp, &k_bird_known[idx].v, entry_buf)) {
+            *mask |= (1u << (uint32_t)idx);
+        }
+    }
+}
+
+/* ---- Inventory / mapping ---- */
+
 static uint32_t bird_avail_mask(void) {
-    return (state_load() >> Z502_AI_ST_BAVAIL_SHIFT) & 0xFu;
+    return (state_load() >> Z502_AI_ST_BAVAIL_SHIFT) & Z502_AI_ST_BAVAIL_MASK;
+}
+
+static uint32_t ai_menu_flags(void) {
+    uint32_t v = z502_menu_state()->reserved[1];
+    return ((v & AI_MENU_FLAG_MASK) == AI_MENU_FLAG_MAGIC) ? (v & ~AI_MENU_FLAG_MASK) : 0u;
+}
+
+static void ai_menu_flag_set(uint32_t bit) {
+    uint32_t f = ai_menu_flags() | bit;
+    z502_menu_state()->reserved[1] = AI_MENU_FLAG_MAGIC | f;
+}
+
+static uint32_t ai_scan_done(uint32_t bit) {
+    return (ai_menu_flags() & bit) != 0u;
 }
 
 static uint32_t other_avail_mask(void) {
-    return (state_load() >> Z502_AI_ST_OAVAIL_SHIFT) & 0xFu;
+    return (state_load() >> Z502_AI_ST_OAVAIL_SHIFT) & Z502_AI_ST_OAVAIL_MASK;
 }
 
-/* Map UI row index (0..N-1) <-> canonical Bird option (0=Stock, 1=V4..4=V3C) */
-static uint32_t bird_ui_to_canon(uint32_t ui_idx) {
+/* Map UI row index (0=Stock, 1..N=available registry builds) <-> registry id 1..8 */
+static uint32_t bird_ui_to_id(uint32_t ui_idx) {
     if (ui_idx == 0u) return 0u;
     uint32_t mask = bird_avail_mask();
+    if (mask == 0u) {
+        if (!ai_scan_done(AI_SCAN_DONE_BIRD)) {
+            return (ui_idx <= Z502_AI_BIRD_KNOWN_COUNT) ? ui_idx : 0u;
+        }
+        return 0u;
+    }
     uint32_t pos = 0u;
-    for (uint32_t i = 0u; i < 4u; i++) {
+    for (uint32_t i = 0u; i < Z502_AI_BIRD_KNOWN_COUNT; i++) {
         if ((mask >> i) & 1u) {
             pos++;
             if (pos == ui_idx) return i + 1u;
@@ -554,14 +787,17 @@ static uint32_t bird_ui_to_canon(uint32_t ui_idx) {
     return 0u;
 }
 
-static uint32_t bird_canon_to_ui(uint32_t canon) {
-    if (canon == 0u || canon >= Z502_AI_BIRD_COUNT) return 0u;
+static uint32_t bird_id_to_ui(uint32_t id) {
+    if (id == 0u || id > Z502_AI_BIRD_KNOWN_COUNT) return 0u;
     uint32_t mask = bird_avail_mask();
+    if (mask == 0u) {
+        return ai_scan_done(AI_SCAN_DONE_BIRD) ? 0u : id;
+    }
     uint32_t pos = 0u;
-    for (uint32_t i = 0u; i < 4u; i++) {
+    for (uint32_t i = 0u; i < Z502_AI_BIRD_KNOWN_COUNT; i++) {
         if ((mask >> i) & 1u) {
             pos++;
-            if (i + 1u == canon) return pos;
+            if (i + 1u == id) return pos;
         }
     }
     return 0u;
@@ -583,6 +819,12 @@ static int other_canon_avail(uint32_t canon, uint32_t omask) {
 static uint32_t other_ui_to_canon(uint32_t ui_idx) {
     if (ui_idx == 0u) return 0u;
     uint32_t omask = other_avail_mask();
+    if (omask == 0u) {
+        if (!ai_scan_done(AI_SCAN_DONE_OTHER)) {
+            return (ui_idx < Z502_AI_OTHER_COUNT) ? ui_idx : 0u;
+        }
+        return 0u;
+    }
     uint32_t pos = 0u;
     for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
         if (other_canon_avail(c, omask)) {
@@ -596,6 +838,9 @@ static uint32_t other_ui_to_canon(uint32_t ui_idx) {
 static uint32_t other_canon_to_ui(uint32_t canon) {
     if (canon == 0u || canon >= Z502_AI_OTHER_COUNT) return 0u;
     uint32_t omask = other_avail_mask();
+    if (omask == 0u) {
+        return ai_scan_done(AI_SCAN_DONE_OTHER) ? 0u : canon;
+    }
     uint32_t pos = 0u;
     for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
         if (other_canon_avail(c, omask)) {
@@ -606,64 +851,93 @@ static uint32_t other_canon_to_ui(uint32_t canon) {
     return 0u;
 }
 
-void z502_ai_bird_menu_open(void) {
+static void bird_scan_store(void) {
     uint32_t mask = 0u;
-    for (uint32_t i = 0u; i < 4u; i++) {
-        if (file_exists_on_sd(k_bird[i].name)) {
-            mask |= (1u << i);
+    unsigned long raw = 0ul;
+    uint8_t *buf = (uint8_t *)0;
+    const ai_spec_t *sp = &k_spec[Z502_AI_SLOT_BIRD];
+
+    for (uint32_t d = 0u; d < 2u; d++) {
+        int32_t fd = -1;
+        const char *dir_path = d ? k_dir_root : k_dir_models;
+        if (AI_DIR_OPEN(dir_path, &fd) != 0u || fd < 0) {
+            continue;
         }
+        if (raw == 0ul) {
+            raw = AI_HEAP_ALLOC(AI_SCAN_BUF_BYTES, FW_HEAP_POOL_DEFAULT);
+            if (raw == 0ul) {
+                raw = AI_HEAP_ALLOC(AI_SCAN_BUF_BYTES, 1u);
+            }
+            if (raw == 0ul) {
+                (void)AI_DIR_CLOSE(fd);
+                break;
+            }
+            buf = (uint8_t *)((raw + 63ul) & ~63ul);
+        }
+        scan_bird_fd(fd, &mask, buf, sp);
+        (void)AI_DIR_CLOSE(fd);
+    }
+    if (raw != 0ul) {
+        AI_HEAP_FREE((void *)raw);
     }
     uint32_t st = state_load();
-    st = (st & ~(0xFu << Z502_AI_ST_BAVAIL_SHIFT)) | (mask << Z502_AI_ST_BAVAIL_SHIFT);
-    *ai_state() = st;
+    st = (st & ~(Z502_AI_ST_BAVAIL_MASK << Z502_AI_ST_BAVAIL_SHIFT)) |
+         (mask << Z502_AI_ST_BAVAIL_SHIFT);
+    state_store(st);
+    ai_menu_flag_set(AI_SCAN_DONE_BIRD);
+}
+
+void z502_ai_bird_menu_open(void) {
+    bird_scan_store();
 }
 
 uint32_t z502_ai_bird_menu_count(void) {
     uint32_t mask = bird_avail_mask();
+    if (mask == 0u && !ai_scan_done(AI_SCAN_DONE_BIRD) && bird_sel() != 0u) {
+        return Z502_AI_BIRD_OPTIONS_MAX;
+    }
     uint32_t cnt = 1u;
-    for (uint32_t i = 0u; i < 4u; i++) {
+    for (uint32_t i = 0u; i < Z502_AI_BIRD_KNOWN_COUNT; i++) {
         cnt += (mask >> i) & 1u;
     }
     return cnt;
 }
 
 const char *z502_ai_bird_menu_option_label(uint32_t ui_idx) {
-    uint32_t c = bird_ui_to_canon(ui_idx);
-    if (ai_is_zh()) {
-        if (c == 1u) return "\xE4\xBC\x98\xE5\x8C\x96 V4";     /* 优化 V4 */
-        if (c == 2u) return "\xE4\xBC\x98\xE5\x8C\x96 V3";     /* 优化 V3 */
-        if (c == 3u) return "\xE4\xBC\x98\xE5\x8C\x96 V2";     /* 优化 V2 */
-        if (c == 4u) return "\xE4\xBC\x98\xE5\x8C\x96 V3 CAL"; /* 优化 V3 CAL */
-        return "\xE9\xBB\x98\xE8\xAE\xA4";                     /* 默认 */
+    uint32_t id = bird_ui_to_id(ui_idx);
+    if (id >= 1u && id <= Z502_AI_BIRD_KNOWN_COUNT) {
+        return k_bird_known[id - 1u].label;
     }
-    if (c == 1u) return "Optimized V4";
-    if (c == 2u) return "Optimized V3";
-    if (c == 3u) return "Optimized V2";
-    if (c == 4u) return "Optimized V3 CAL";
-    return "Stock";
+    return ai_is_zh() ? "\xE6\xA0\x87\xE5\x87\x86" : "Normal"; /* 标准 */
 }
 
 const char *z502_ai_bird_menu_short(uint32_t ui_idx) {
-    (void)ui_idx;
-    uint32_t c = bird_sel();
-    if (c == 1u) return "V4";
-    if (c == 2u) return "V3";
-    if (c == 3u) return "V2";
-    if (c == 4u) return "V3C";
-    return ai_is_zh() ? "\xE9\xBB\x98\xE8\xAE\xA4" : "Stock";
+    uint32_t id = bird_ui_to_id(ui_idx);
+    if (id >= 1u && id <= Z502_AI_BIRD_KNOWN_COUNT) {
+        return k_bird_known[id - 1u].short_label;
+    }
+    return ai_is_zh() ? "\xE6\xA0\x87\xE5\x87\x86" : "Normal"; /* 标准 */
 }
 
 uint32_t z502_ai_bird_menu_get(void) {
-    return bird_canon_to_ui(bird_sel());
+    uint32_t id = bird_sel();
+    uint32_t mask = bird_avail_mask();
+    if (mask == 0u) {
+        return ai_scan_done(AI_SCAN_DONE_BIRD) ? 0u : id;
+    }
+    return bird_id_to_ui(id);
 }
 
 void z502_ai_bird_menu_pick(uint32_t ui_idx) {
-    uint32_t v = bird_ui_to_canon(ui_idx);
-    z502_persist_set_field_w2(Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, v);
+    uint32_t id = bird_ui_to_id(ui_idx);
+    z502_persist_set_field_w4(
+        Z502_PERSIST_W4_AI_BIRD_ID_SHIFT, Z502_PERSIST_W4_AI_BIRD_ID_MASK, id);
+    z502_persist_set_field_w2(
+        Z502_PERSIST_W2_AI_BIRD_SHIFT, Z502_PERSIST_W2_AI_BIRD_MASK, 0u);
     mark_dirty(1u << Z502_AI_SLOT_BIRD);
 }
 
-void z502_ai_other_menu_open(void) {
+static void other_scan_store(void) {
     uint32_t mask = 0u;
     for (uint32_t i = 0u; i < 4u; i++) {
         if (file_exists_on_sd(k_opt[i].name)) {
@@ -671,12 +945,27 @@ void z502_ai_other_menu_open(void) {
         }
     }
     uint32_t st = state_load();
-    st = (st & ~(0xFu << Z502_AI_ST_OAVAIL_SHIFT)) | (mask << Z502_AI_ST_OAVAIL_SHIFT);
-    *ai_state() = st;
+    st = (st & ~(Z502_AI_ST_OAVAIL_MASK << Z502_AI_ST_OAVAIL_SHIFT)) |
+         (mask << Z502_AI_ST_OAVAIL_SHIFT);
+    state_store(st);
+    ai_menu_flag_set(AI_SCAN_DONE_OTHER);
+    uint32_t sel = other_sel();
+    if (sel != 0u && !other_canon_avail(sel, mask)) {
+        z502_persist_set_field_w2(
+            Z502_PERSIST_W2_AI_OTHER_SHIFT, Z502_PERSIST_W2_AI_OTHER_MASK, 0u);
+        mark_dirty(Z502_AI_OTHER_SLOTS);
+    }
+}
+
+void z502_ai_other_menu_open(void) {
+    other_scan_store();
 }
 
 uint32_t z502_ai_other_menu_count(void) {
     uint32_t omask = other_avail_mask();
+    if (omask == 0u && !ai_scan_done(AI_SCAN_DONE_OTHER) && other_sel() != 0u) {
+        return Z502_AI_OTHER_COUNT;
+    }
     uint32_t cnt = 1u;
     for (uint32_t c = 1u; c < Z502_AI_OTHER_COUNT; c++) {
         if (other_canon_avail(c, omask)) cnt++;
@@ -687,34 +976,33 @@ uint32_t z502_ai_other_menu_count(void) {
 const char *z502_ai_other_menu_option_label(uint32_t ui_idx) {
     uint32_t c = other_ui_to_canon(ui_idx);
     if (ai_is_zh()) {
-        if (c == 1u) return "\xE5\x85\xA8\xE9\x83\xA8\xE4\xBC\x98\xE5\x8C\x96"; /* 全部优化 */
-        if (c == 2u) return "\xE4\xBB\x85\xE5\x8A\xA8\xE7\x89\xA9";             /* 仅动物 */
-        if (c == 3u) return "\xE4\xBB\x85\xE9\xA3\x9E\xE6\x9C\xBA";             /* 仅飞机 */
-        if (c == 4u) return "\xE4\xBA\xBA\xE7\x89\xA9 + \xE4\xBA\xA4\xE9\x80\x9A\xE5\xB7\xA5\xE5\x85\xB7"; /* 人物 + 交通工具 */
-        return "\xE9\xBB\x98\xE8\xAE\xA4";                                      /* 默认 */
+        if (c == 1u) return "\xE5\x85\xA8\xE9\x83\xA8";             /* 全部 */
+        if (c == 2u) return "\xE5\x8A\xA8\xE7\x89\xA9";             /* 动物 */
+        if (c == 3u) return "\xE9\xA3\x9E\xE6\x9C\xBA";             /* 飞机 */
+        if (c == 4u) return "\xE4\xBA\xBA\xE7\x89\xA9+\xE4\xBA\xA4\xE9\x80\x9A\xE5\xB7\xA5\xE5\x85\xB7"; /* 人物+交通工具 */
+        return "\xE6\xA0\x87\xE5\x87\x86";                          /* 标准 */
     }
-    if (c == 1u) return "All optimized";
-    if (c == 2u) return "Animal only";
-    if (c == 3u) return "Airplane only";
-    if (c == 4u) return "People + Vehicle";
-    return "Stock";
+    if (c == 1u) return "All";
+    if (c == 2u) return "Animal";
+    if (c == 3u) return "Airplanes";
+    if (c == 4u) return "People+Vehicle";
+    return "Normal";
 }
 
 const char *z502_ai_other_menu_short(uint32_t ui_idx) {
-    (void)ui_idx;
-    uint32_t c = other_sel();
+    uint32_t c = other_ui_to_canon(ui_idx);
     if (ai_is_zh()) {
         if (c == 1u) return "\xE5\x85\xA8\xE9\x83\xA8";             /* 全部 */
         if (c == 2u) return "\xE5\x8A\xA8\xE7\x89\xA9";             /* 动物 */
         if (c == 3u) return "\xE9\xA3\x9E\xE6\x9C\xBA";             /* 飞机 */
-        if (c == 4u) return "\xE4\xBA\xBA+\xE4\xBA\xA4\xE9\x80\x9A"; /* 人+交通 */
-        return "\xE9\xBB\x98\xE8\xAE\xA4";                          /* 默认 */
+        if (c == 4u) return "\xE4\xBA\xBA+CAR"; /* 人+CAR: 车 missing from stock ZH_CN font */
+        return "\xE6\xA0\x87\xE5\x87\x86";                          /* 标准 */
     }
     if (c == 1u) return "All";
     if (c == 2u) return "Animal";
     if (c == 3u) return "Plane";
     if (c == 4u) return "Ppl+Veh";
-    return "Stock";
+    return "Normal";
 }
 
 uint32_t z502_ai_other_menu_get(void) {

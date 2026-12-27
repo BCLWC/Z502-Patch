@@ -33,14 +33,17 @@
 #define FW_MENU_STATE_VA          0x0A0340BFA8ULL /* 48B z502_menu_state_t in slots 0xC2+0xC3 */
 #define FW_MENU_STATE_SIZE        48u
 
-#define FW_RAW_PRECAP_STATE_VA    0x0A0340BFD8ULL /* 24B z502_raw_precap_state_t in spare slot 0xC3 */
-#define FW_RAW_PRECAP_STATE_SIZE  24u
-#define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30) */
+#define FW_HIGH_SPEED_RAW_STATE_VA    0x0A0340BFD8ULL /* 24B z502_high_speed_raw_state_t in spare slot 0xC3 */
+#define FW_HIGH_SPEED_RAW_STATE_SIZE  24u
+#define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30, 5=C60/4=C120 firmware leftovers) */
+#define FW_DRIVE_CATEGORY_VA      0x0A03CE79FCULL /* u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer) */
+#define FW_DRIVE_CATEGORY_CONTINUOUS 1u           /* FW_DRIVE_CATEGORY_VA value for continuous release modes */
 
 #define FW_BATT_MV_VA             0x0A03CAF3ECULL /* u32 live battery voltage (mV) */
 #define FW_LV_INFO_BASE_VA        0x0A03413BB8ULL /* Live View shooting info (+0x58 focal, +0x316/0x318 alt focal, +0x320 focus dist mm, +0x3C1 inf) */
 #define FW_HUD_BG_THEME_VA        0x0A034145D9ULL /* u8 display mode/theme (0=LCD, 1=EVF, 2=Info light) */
 #define FW_HUD_WARM_MODE_VA       0x0A03413D3BULL /* u8 warm/night display mode (1=warm) */
+#define FW_HUD_VIEW_TABLE_VA      0x429AE658ULL   /* u64 HUD view entries; entry+8 -> items (stride 0x50) */
 #define FW_BATT_STATE_TEXT_SLOT   0x12Au          /* TEXT_INIT slot 298 (51B buf for smoothing state) */
 #define FW_BATT_HUD_TEXT_SLOT     0x12Bu          /* TEXT_INIT slot 299 (HUD battery text slot) */
 #define FW_FWVER_BADGE_TEXT_SLOT  294u            /* TEXT_INIT slot 294 (0x2EB [CF] badge; zero menu overlap) */
@@ -53,7 +56,6 @@
 
 /* ---- Multi-Face Priority AF & Live CV Frame Probe ---- */
 #define FW_FACE_PRIO_ANCHOR_SLOT  0x129u          /* TEXT_INIT slot 297 (51B buf for face_priority anchor) */
-#define FW_FILM_GRAIN_ANCHOR_SLOT 0x125u          /* TEXT_INIT slot 293 (51B buf for film_grain anchor) */
 #define FW_CV_SVC_STATE_VA        0x0A03CF34F0ULL /* CvAlgorithmService singleton */
 #define FW_CV_SELECTION_LIST_VA   0x0A03CF3EA0ULL /* 0x0A03CF34F0 + 0x9B0 (0xB84 B) */
 #define FW_SUBJECT_DB_PTR_VA      0x0A03CF5258ULL /* SubjectDb** */
@@ -63,6 +65,10 @@
 #define FW_PROP_SHUTTER_EN_VA     0x0A03E7CD88ULL /* setting 0x220A */
 #define FW_PROP_SHUTTER_TYPE_VA   0x0A03E70D28ULL /* setting 0x02001BBA */
 #define FW_PROP_SILENT_VA         0x0A03E70D08ULL /* setting 0x06001BB2 */
+#define FW_PROP_D6_SHUTTER_VA     0x0A03E6B368ULL /* setting 0x06001526 d6 shutter type */
+#define FW_PROP_ES_MODE_VA        0x0A03E6506CULL /* setting 0x0600058B electronic shutter mode */
+#define FW_PROP_DRIVE_GROUP_VA    0x0A03E64E48ULL /* setting 0x06000502 live release-mode group; 3=C15/C30 */
+#define FW_DRIVE_GROUP_C15C30     3u              /* 0x06000502 value for C15/C30 electronic burst */
 #define FW_PROP_SOUND_FLAGS_VA    0x0A03E7D18CULL /* setting 0x2505 */
 #define FW_PROP_06001B63_VA       0x0A03E70780ULL
 
@@ -86,10 +92,8 @@
 /* ---- Verified firmware functions ---- */
 #define FW_FN_HEAP_ALLOC          0x40D31130ULL /* w0=bytes, w1=pool */
 #define FW_FN_HEAP_FREE           0x40D31170ULL
-#define FW_FN_DCACHE_CVAC         0x40D305E0ULL /* (va, len): clean-only dc cvac + dsb sy (< 0x88000) */
 #define FW_FN_DCACHE_CIVAC        0x40D3070CULL
-#define FW_FN_DCACHE_CLEAN        0x40D306F0ULL /* (va, len): clean+invalidate dc civac + dsb sy (< 0x88000) */
-#define FW_FN_HW_JPEG_ENCODE      0x40E4B7B8ULL /* uint64_t (uint32_t engine_id, void *params) -> 1 on OK */
+#define FW_FN_DCACHE_CLEAN        0x40D306F0ULL /* (va, len): used by stock IPU loader after model copy */
 #define FW_FN_OS_MTX_UNLOCK       0x40D31388ULL /* (u32 *handle) */
 #define FW_FN_OS_MTX_LOCK         0x40D3139CULL /* (u32 *handle) -> 1 on success (blocking) */
 #define FW_FN_OS_MTX_TIMEDLOCK    0x40D313C0ULL /* (u32 *handle, int tmo) -> 1 on success; tmo 0 = poll */
@@ -127,6 +131,7 @@
 #define FW_FN_SETTINGS_GET        0x40FE3B40ULL
 #define FW_FN_SETTINGS_SET_BLOB   0x40FE3C1CULL
 #define FW_FN_SOUND_PLAY_API      0x40E2CC14ULL
+#define FW_FN_SHUTTER_PCM_PLAY    0x40E2C590ULL /* uint32_t (sound_id, flags, cb): msg 0x04100030 -> dynamic PCM slot */
 #define FW_FN_SHUTTER_SUBMIT      0x40FA5F04ULL
 #define FW_FN_KEY_SCAN_HANDLER        0x40D29800ULL
 #define FW_FN_KEY_STATE_COMPARE       0x40D29428ULL

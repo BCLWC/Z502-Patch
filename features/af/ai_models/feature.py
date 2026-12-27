@@ -14,9 +14,11 @@ class AiModelsFeature(Feature):
     name = "ai_models"
     domain = "af"
     description = (
-        "Live hot-switch of EXPEED 7 IPU subject-detection models (Bird V2/V3/V4, Animal, "
-        "Airplane, People, Vehicle) from user-supplied A:\\AI_MODELS\\*.BIN files with "
-        "CRC32 whitelist, MTX_IPUSVC locking and instant ROM rollback; no weights bundled"
+        "Live hot-switch of EXPEED 7 IPU subject-detection models from user-supplied "
+        "A:\\AI_MODELS\\*.BIN files: Bird models are discovered on the SD card from an "
+        "8-model registry (V4, V5.1, V3 CAL, V2, V3, V5-384, RADAR1, TRUNK1); Animal, "
+        "Airplane, People and Vehicle stay fixed-slot; CRC32 whitelist, MTX_IPUSVC locking "
+        "and instant ROM rollback; no weights bundled"
     )
     requires = ("gate",)
     c_sources = (_DIR / "ai_models.c",)
@@ -27,12 +29,12 @@ class AiModelsFeature(Feature):
         return [
             MenuItemSpec(
                 id="ai_bird",
-                title="Bird AF Model",
-                title_zh="鸟类检测模型",
-                options=("Stock", "Optimized V4", "Optimized V3", "Optimized V2", "Optimized V3 CAL"),
-                options_zh=("默认", "优化 V4", "优化 V3", "优化 V2", "优化 V3 CAL"),
-                short_options=("Stock", "V4", "V3", "V2", "V3C"),
-                short_options_zh=("默认", "V4", "V3", "V2", "V3C"),
+                title="Bird detection",
+                title_zh="鸟类侦测",
+                options=("Normal", "V4", "V5.1", "V3 CAL", "V2", "V3", "V5-384", "RADAR1", "TRUNK1"),
+                options_zh=("标准", "V4", "V5.1", "V3 CAL", "V2", "V3", "V5-384", "RADAR1", "TRUNK1"),
+                short_options=("Normal", "V4", "V5.1", "V3C", "V2", "V3", "V5-384", "RADAR1", "TRUNK1"),
+                short_options_zh=("标准", "V4", "V5.1", "V3C", "V2", "V3", "V5-384", "RADAR1", "TRUNK1"),
                 get_fn="z502_ai_bird_menu_get",
                 pick_fn="z502_ai_bird_menu_pick",
                 on_open_fn="z502_ai_bird_menu_open",
@@ -46,12 +48,12 @@ class AiModelsFeature(Feature):
             ),
             MenuItemSpec(
                 id="ai_other",
-                title="Other AF Models",
-                title_zh="其他检测模型",
-                options=("Stock", "All optimized", "Animal only", "Airplane only", "People + Vehicle"),
-                options_zh=("默认", "全部优化", "仅动物", "仅飞机", "人物 + 交通工具"),
-                short_options=("Stock", "All", "Animal", "Plane", "Ppl+Veh"),
-                short_options_zh=("默认", "全部", "动物", "飞机", "人+交通"),
+                title="Other subject detection",
+                title_zh="其他拍摄对象侦测",
+                options=("Normal", "All", "Animal", "Airplanes", "People+Vehicle"),
+                options_zh=("标准", "全部", "动物", "飞机", "人物+交通工具"),
+                short_options=("Normal", "All", "Animal", "Plane", "Ppl+Veh"),
+                short_options_zh=("标准", "全部", "动物", "飞机", "人+CAR"),
                 get_fn="z502_ai_other_menu_get",
                 pick_fn="z502_ai_other_menu_pick",
                 on_open_fn="z502_ai_other_menu_open",

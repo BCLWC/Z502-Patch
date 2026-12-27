@@ -1,4 +1,4 @@
-"""Smooth Battery Percentage & Voltage HUD feature (v18 port) for Nikon Z50II C1.03."""
+"""Smooth Battery Percentage & five-bar HUD feature (v18 port) for Nikon Z50II C1.03."""
 from __future__ import annotations
 
 import struct
@@ -56,12 +56,12 @@ class BatteryPctFeature(Feature):
     name = "battery_pct"
     domain = "display"
     description = (
-        "All-profile smooth Battery Percentage / Voltage HUD (photo & video LCD/EVF) "
+        "All-profile smooth Battery Percentage / five-bar OSD HUD (photo & video LCD/EVF) "
         "using collision-free TEXT_INIT slots 298/299 + Setup Menu (0x297) selector"
     )
     requires = ("gate",)
     c_sources = (_DIR / "battery_pct.c",)
-    ram_bytes = 28  # stored in TEXT_INIT slot 0x12A (298), outside 0xC0..0xC3
+    ram_bytes = 32  # stored in TEXT_INIT slot 0x12A (298), outside 0xC0..0xC3
 
     def hooks(self) -> list[HookSpec]:
         return [
@@ -70,7 +70,7 @@ class BatteryPctFeature(Feature):
                 orig_callee=callee,
                 fn="z502_battery_pct_draw",
                 kind="direct_bl",
-                purpose=f"view {0x15 + idx:#x} battery icon draw -> smooth %/V text HUD",
+                purpose=f"view {0x15 + idx:#x} battery icon draw -> Charge%/five-bar HUD",
             )
             for idx, (site, callee) in enumerate(FW_HOOKS.BATT_HUD_BL_SITES)
         ]
@@ -79,12 +79,12 @@ class BatteryPctFeature(Feature):
         return [
             MenuItemSpec(
                 id="battery_pct",
-                title="Battery HUD",
-                title_zh="电量显示",
-                options=("Percent (%)", "Voltage (V)"),
-                options_zh=("电量 (%)", "电压 (V)"),
-                short_options=("%", "V"),
-                short_options_zh=("%", "V"),
+                title="Battery info display",
+                title_zh="电池信息显示",
+                options=("Charge(%)", "Bars"),
+                options_zh=("电量(%)", "图形"),
+                short_options=("%", "Bars"),
+                short_options_zh=("电量%", "图形"),
                 get_fn="z502_battery_pct_menu_get",
                 pick_fn="z502_battery_pct_menu_pick",
                 after_stock_row=40,  # directly beneath Battery info in Setup Menu (0x297)

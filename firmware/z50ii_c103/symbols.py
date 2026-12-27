@@ -55,15 +55,18 @@ class FW_DATA:
     MENU_STATE_VA = 0x0A0340BFA8      # 48B z502_menu_state_t inside TEXT_INIT slots 0xC2+0xC3 (ends 0x0A0340BFD7)
     MENU_STATE_SIZE = 48
 
-    RAW_PRECAP_STATE_VA = 0x0A0340BFD8  # 24B z502_raw_precap_state_t in spare slot 0xC3 (0x0A0340BFD8..0x0A0340BFEF <= 0x0A0340BFF3)
-    RAW_PRECAP_STATE_SIZE = 24
-    HSFC_MODE_VA = 0x0A03CE7A48         # u32 HSFC+ release mode (6=C15, 3=C30; hardware-verified in z502-precapture-c103)
+    HIGH_SPEED_RAW_STATE_VA = 0x0A0340BFD8  # 24B z502_high_speed_raw_state_t in spare slot 0xC3 (0x0A0340BFD8..0x0A0340BFEF <= 0x0A0340BFF3)
+    HIGH_SPEED_RAW_STATE_SIZE = 24
+    HSFC_MODE_VA = 0x0A03CE7A48         # u32 HSFC+ release mode (6=C15, 3=C30; 5=C60/4=C120 firmware leftovers)
+    DRIVE_CATEGORY_VA = 0x0A03CE79FC    # u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer)
+    DRIVE_CATEGORY_CONTINUOUS = 1       # FW_DRIVE_CATEGORY_VA value for continuous release modes
 
     # ---- Smooth Battery Percentage HUD (v18, hardware-verified on Z50II C1.03) ----
     BATT_MV_VA = 0x0A03CAF3EC           # u32 live battery voltage in millivolts
     LV_INFO_BASE_VA = 0x0A03413BB8      # Live View shooting info (+0x58/+0x318 focal 0.1mm, +0x320 dist mm, +0x3C1 inf)
     HUD_BG_THEME_VA = 0x0A034145D9      # u8 display mode/theme (0=LCD, 1=EVF, 2=light info bg)
     HUD_WARM_MODE_VA = 0x0A03413D3B     # u8 warm/night HUD mode (1 = warm -> color 0x35)
+    HUD_VIEW_TABLE_VA = 0x429AE658      # u64 HUD view entries; entry+8 -> item array (stride 0x50)
     BATT_STATE_TEXT_SLOT = 0x12A        # TEXT_INIT slot 298 (51 B buf in STYLE_WORDS[298]+8; zero overlap with 0xC0..0xC3)
     BATT_HUD_TEXT_SLOT = 0x12B          # TEXT_INIT slot 299 (bound by SLOT_ADDRS for HUD text draw)
     FWVER_BADGE_TEXT_SLOT = 294         # TEXT_INIT slot 294 (0x2EB [CF] badge; strictly above MENU_SLOT_MAX=293)
@@ -76,9 +79,6 @@ class FW_DATA:
 
     # ---- Multi-Face Priority AF & Live CV Frame Probe (byte-verified C1.03) ----
     FACE_PRIO_ANCHOR_TEXT_SLOT = 0x129  # TEXT_INIT slot 297 (51 B buf in STYLE_WORDS[297]+8; 8B-aligned anchor)
-
-    # ---- Nikon Zf In-Camera Still-JPEG Film Grain (byte-verified C1.03) ----
-    FILM_GRAIN_ANCHOR_TEXT_SLOT = 0x125 # TEXT_INIT slot 293 (51 B buf in STYLE_WORDS[293]+8; 8B-aligned anchor)
     CV_SVC_STATE_VA = 0x0A03CF34F0      # CvAlgorithmService singleton (+0x9B0 = 0xB84 B SelectionList)
     CV_SELECTION_LIST_VA = 0x0A03CF3EA0 # 0x0A03CF34F0 + 0x9B0
     SUBJECT_DB_PTR_VA = 0x0A03CF5258    # SubjectDb** (returned by 0x40FBAE04)
@@ -94,13 +94,17 @@ class FW_DATA:
     PROP_SHUTTER_EN_VA = 0x0A03E7CD88       # setting 0x220A
     PROP_SHUTTER_TYPE_VA = 0x0A03E70D28     # setting 0x02001BBA
     PROP_SILENT_VA = 0x0A03E70D08           # setting 0x06001BB2
+    PROP_D6_SHUTTER_VA = 0x0A03E6B368       # setting 0x06001526 d6 shutter type (0=Auto,1=Mech,2=EFCS)
+    PROP_ES_MODE_VA = 0x0A03E6506C          # setting 0x0600058B electronic shutter mode (2=electronic)
+    PROP_DRIVE_GROUP_VA = 0x0A03E64E48      # setting 0x06000502 live release-mode group (3=C15/C30)
+    DRIVE_GROUP_C15C30 = 3                  # 0x06000502 value for C15/C30 electronic burst
     PROP_SOUND_FLAGS_VA = 0x0A03E7D18C      # setting 0x2505
     PROP_0X06001B63_VA = 0x0A03E70780
 
     PERSIST_WORD1_CANDIDATE_VA = 0x0A03E6A1C4  # item 0x0F0B (1 B in u32 cell)
     PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20 (1 B in u32 cell)
     PERSIST_WORD3_CANDIDATE_VA = 0x0A03E6A248  # item 0x0F2C (1 B in u32 cell in 0x43eb5a60)
-    PERSIST_WORD4_CANDIDATE_VA = 0x0A03E6A3D4  # item 0x0F4B (1 B in u32 cell in 0x43eb5d48)
+    PERSIST_WORD4_CANDIDATE_VA = 0x0A03E6A3D4  # item 0x0F4B (1 B in u32 cell in 0x43eb5d40)
 
     # ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ----
     AI_MODELS_STATE_VA = 0x0A0340BFF0   # u32 sync word in last 4 B of slot 0xC3 (inside BOOT_CLEAR range)
@@ -272,10 +276,8 @@ class FW_FUNCS:
 
     HEAP_ALLOC = 0x40D31130
     HEAP_FREE = 0x40D31170
-    DCACHE_CVAC = 0x40D305E0          # (va, len): clean-only dc cvac + dsb sy (< 0x88000 range loop)
     DCACHE_CIVAC = 0x40D3070C
-    DCACHE_CLEAN = 0x40D306F0         # (va, len): clean+invalidate dc civac + dsb sy (< 0x88000 range loop)
-    HW_JPEG_ENCODE = 0x40E4B7B8       # uint64_t (uint32_t engine_id, void *params) -> 1 on OK
+    DCACHE_CLEAN = 0x40D306F0         # (va, len): stock IPU loader flush after model copy
     OS_MTX_UNLOCK = 0x40D31388        # (u32 *handle)
     OS_MTX_LOCK = 0x40D3139C          # (u32 *handle) -> 1 on success (blocking)
     OS_MTX_TIMEDLOCK = 0x40D313C0     # (u32 *handle, tmo) -> 1 on success; tmo 0 = poll (cbz w1 @0x401803cc)
@@ -312,7 +314,8 @@ class FW_FUNCS:
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
     SETTINGS_GET = 0x40FE3B40         # wrapper 0x40fe1288
     SETTINGS_SET_BLOB = 0x40FE3C1C    # wrapper 0x40fe1348 (type 0xA only)
-    SOUND_PLAY_API = 0x40E2CC14       # w0=sound_id, x1=callback (async)
+    SOUND_PLAY_API = 0x40E2CC14       # w0=event_id, x1=callback (msg 0x04100051 beep/UI tone)
+    SHUTTER_PCM_PLAY = 0x40E2C590     # w0=sound_id, w1=flags, x2=cb (msg 0x04100030 dynamic PCM slot)
     SHUTTER_SOUND_SUBMIT = 0x40FA5F04
     KEY_SCAN_HANDLER = 0x40D29800     # contains legacy input-event bl at 0x40d29ad0
     KEY_STATE_COMPARE = 0x40D29428
@@ -402,7 +405,7 @@ class FW_HOOKS:
     KEY_SCAN_TICK = (0x40D29AD0, 0x40D29428)          # legacy input-event only (`bl 0x40d29428`, word 0x97fffe56)
     EARLY_BOOT_INIT = (0x40161168, 0x40160778)        # `bl 0x40160778`, word 0x97fffd84, inside EL1 early init 0x40161144 (CPU0 path from entry 0x40160000 -> 0x401602b0 b 0x40161144)
 
-    # C15/C30 RAW Pre-Release Capture (A2 direct-BL sites verified against c103-a2-five-role-map.json)
+    # C15/C30 high-speed RAW capture (A2 direct-BL sites verified against c103-a2-five-role-map.json)
     A2_MARK_SITES = (
         (0x40F510C4, 0x40F516D0),
         (0x40F514B4, 0x40F516D0),
@@ -423,7 +426,6 @@ class FW_HOOKS:
         (0x40F62C40, 0x40F672CC),
         (0x40F64DB8, 0x40F672CC),
     )
-
     # Smooth Battery Percentage HUD (v18: views 0x15..0x18 photo/video LCD/EVF)
     BATT_HUD_BL_SITES = (
         (0x404241B0, 0x4041F6C4),
@@ -458,15 +460,6 @@ class FW_HOOKS:
         (0x41029F40, 0x410360B4),
         (0x41029F68, 0x410360B4),
         (0x4102A46C, 0x410360B4),
-    )
-    # Still-JPEG hardware encoder callsites (BL 0x40E4B7B8); intentionally omits Job 2 (0x40E7A7E8 NEF preview)
-    # and Job 6 (0x40E7B570 160x120 thumbnail) so .NEF RAW stays 100% untouched with zero err 85 risk.
-    FILM_GRAIN_JPEG_SITES = (
-        (0x40E79E58, 0x40E4B7B8),  # Job 1: Main full-res JPEG
-        (0x40E7AA68, 0x40E4B7B8),  # Job 3: Secondary MPF preview embedded in .JPG
-        (0x40E7B0EC, 0x40E4B7B8),  # Job 4: Medium JPEG
-        (0x40E7B380, 0x40E4B7B8),  # Job 5: Small JPEG
-        (0x40E7E1EC, 0x40E4B7B8),  # Job 7: Alternate/single Main JPEG
     )
     BATT_HUD_NOP_SITES = (
         (0x40424224, 0x97FFED28),

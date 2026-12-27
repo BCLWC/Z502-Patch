@@ -50,29 +50,52 @@ enum {
 /* u32 sync word at FW_AI_MODELS_STATE_VA (boot/resume-cleared by stock TEXT_INIT):
  *   bits  0.. 4  synced      : slot matches the persisted selection (no work)
  *   bits  5.. 9  live        : user just picked from menu -> revert selection on failure
- *   bits 10..13  bird_avail  : SD presence bitmask for Bird V4/V3/V2/V3_CAL (probed on menu open)
- *   bits 14..17  other_avail : SD presence bitmask for Animal/Airplane/People/Vehicle
- *   bits 18..21  last error  (Z502_AI_ERR_*)
- *   bits 22..25  busy retry counter
- *   bits 26..27  reserved
- *   bits 28..31  magic 0xA
+ *   bits 10..17  bird_avail  : SD presence bitmask for the 8 known Bird model builds
+ *   bits 18..21  other_avail : SD presence bitmask for Animal/Airplane/People/Vehicle
+ *   bits 22..25  last error  (Z502_AI_ERR_*)
+ *   bits 26..27  busy retry counter (0..3)
+ *   bit  28      fresh_boot  : automatic post-boot sync may trust stock pool contents
+ *   bits 29..31  magic top bits (0xA pattern, shared with legacy state word)
  */
 #define Z502_AI_ST_MAGIC        0xA0000000u
-#define Z502_AI_ST_MAGIC_MASK   0xF0000000u
+#define Z502_AI_ST_MAGIC_MASK   0xE0000000u
+#define Z502_AI_ST_FRESH_BIT    0x10000000u
 #define Z502_AI_ST_SYNC_SHIFT   0u
 #define Z502_AI_ST_LIVE_SHIFT   5u
 #define Z502_AI_ST_BAVAIL_SHIFT 10u
-#define Z502_AI_ST_OAVAIL_SHIFT 14u
-#define Z502_AI_ST_ERR_SHIFT    18u
-#define Z502_AI_ST_RETRY_SHIFT  22u
+#define Z502_AI_ST_BAVAIL_MASK  0xFFu
+#define Z502_AI_ST_OAVAIL_SHIFT 18u
+#define Z502_AI_ST_OAVAIL_MASK  0xFu
+#define Z502_AI_ST_ERR_SHIFT    22u
+#define Z502_AI_ST_ERR_MASK     0xFu
+#define Z502_AI_ST_RETRY_SHIFT  26u
+#define Z502_AI_ST_RETRY_MASK   0x3u
 #define Z502_AI_ALL_SLOTS       0x1Fu
 #define Z502_AI_OTHER_SLOTS     0x1Eu
-#define Z502_AI_MAX_BUSY_RETRY  15u
+#define Z502_AI_MAX_BUSY_RETRY  3u
 
-#define Z502_AI_BIRD_COUNT      5u /* Stock, V4, V3, V2, V3 CAL */
+#define Z502_AI_BIRD_KNOWN_COUNT 8u /* registered Bird model builds, id 1..8 */
+#define Z502_AI_BIRD_OPTIONS_MAX 9u /* Stock + 8 registered builds (menu cap) */
 #define Z502_AI_OTHER_COUNT     5u /* Stock, All, Animal, Airplane, People+Vehicle */
 
-#define Z502_AI_IO_BUF_BYTES    8192u
+_Static_assert(Z502_AI_ST_SYNC_SHIFT == 0u, "AI state layout: sync");
+_Static_assert(Z502_AI_ST_SYNC_SHIFT + 5u == Z502_AI_ST_LIVE_SHIFT, "AI state layout: live");
+_Static_assert(Z502_AI_ST_LIVE_SHIFT + 5u == Z502_AI_ST_BAVAIL_SHIFT, "AI state layout: bird_avail");
+_Static_assert(Z502_AI_ST_BAVAIL_SHIFT + 8u == Z502_AI_ST_OAVAIL_SHIFT, "AI state layout: other_avail");
+_Static_assert(Z502_AI_ST_OAVAIL_SHIFT + 4u == Z502_AI_ST_ERR_SHIFT, "AI state layout: error");
+_Static_assert(Z502_AI_ST_ERR_SHIFT + 4u == Z502_AI_ST_RETRY_SHIFT, "AI state layout: retry");
+_Static_assert(Z502_AI_ST_RETRY_SHIFT + 2u == 28u, "AI state layout: magic");
+_Static_assert((Z502_AI_ST_MAGIC & Z502_AI_ST_MAGIC_MASK) == Z502_AI_ST_MAGIC,
+               "AI state layout: magic value");
+_Static_assert((Z502_AI_ST_MAGIC_MASK & Z502_AI_ST_FRESH_BIT) == 0u,
+               "AI state layout: fresh bit outside magic mask");
+_Static_assert(Z502_AI_MAX_BUSY_RETRY <= Z502_AI_ST_RETRY_MASK,
+               "AI busy retry must fit in state bits");
+_Static_assert(Z502_AI_BIRD_KNOWN_COUNT + 1u <= Z502_AI_BIRD_OPTIONS_MAX,
+               "Bird menu registry must fit option cap");
+
+#define Z502_AI_BOOT_GRACE_TICKS 15u   /* 10 Hz ticks (1.5 s) off the boot/wake display path */
+#define Z502_AI_IO_BUF_BYTES    32768u
 #define Z502_AI_LOCK_RETRIES    20u
 #define Z502_AI_LOCK_WAIT_MS    10u
 

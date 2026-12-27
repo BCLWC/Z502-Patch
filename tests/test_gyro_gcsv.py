@@ -195,6 +195,14 @@ def run_tests() -> None:
         "open_fds": {},     # fd -> [path, pos]
         "vfs": {},          # path -> bytearray
         "unlinked": [],
+        "fail_alloc": False,
+        "fail_open": set(),
+        "fail_creat": False,
+        "fail_write": False,
+        "fail_write_at": 0,
+        "fail_read": False,
+        "write_calls": 0,
+        "fail_seek": False,
     }
 
     stubs = {
@@ -222,10 +230,13 @@ def run_tests() -> None:
     def on_code(u: Uc, addr: int, _size: int, _ud: object) -> None:
         if addr == FW_FUNCS.HEAP_ALLOC:
             sz = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
-            ptr = state["heap_next"]
-            state["heap_next"] += (sz + 0xFF) & ~0xFF
             state["alloc_count"] += 1
-            u.reg_write(R.UC_ARM64_REG_X0, ptr)
+            if state["fail_alloc"]:
+                u.reg_write(R.UC_ARM64_REG_X0, 0)
+            else:
+                ptr = state["heap_next"]
+                state["heap_next"] += (sz + 0xFF) & ~0xFF
+                u.reg_write(R.UC_ARM64_REG_X0, ptr)
         elif addr == FW_FUNCS.DCACHE_CLEAN:
             state["dcache_cleans"] += 1
         elif addr == FW_FUNCS.DCACHE_CIVAC:
@@ -234,7 +245,7 @@ def run_tests() -> None:
             u.reg_write(R.UC_ARM64_REG_X0, 7)
         elif addr == FW_FUNCS.FILE_OPEN:
             path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
-            if path in state["vfs"]:
+            if path not in state["fail_open"] and path in state["vfs"]:
                 fd = state["next_fd"]
                 state["next_fd"] += 1
                 state["open_fds"][fd] = [path, 0]
@@ -244,38 +255,50 @@ def run_tests() -> None:
         elif addr == FW_FUNCS.FILE_CREAT:
             path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
             assert (u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF) == 0x20
-            fd = state["next_fd"]
-            state["next_fd"] += 1
-            state["vfs"][path] = bytearray()
-            state["open_fds"][fd] = [path, 0]
-            u.reg_write(R.UC_ARM64_REG_X0, fd)
+            if state["fail_creat"]:
+                u.reg_write(R.UC_ARM64_REG_X0, 0xFFFFFFFF)
+            else:
+                fd = state["next_fd"]
+                state["next_fd"] += 1
+                state["vfs"][path] = bytearray()
+                state["open_fds"][fd] = [path, 0]
+                u.reg_write(R.UC_ARM64_REG_X0, fd)
         elif addr == FW_FUNCS.FILE_READ:
             fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
             dst = u.reg_read(R.UC_ARM64_REG_X1)
             n = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_va = u.reg_read(R.UC_ARM64_REG_X3)
-            path, pos = state["open_fds"][fd]
-            buf = state["vfs"][path]
-            chunk = bytes(buf[pos : pos + n])
-            state["open_fds"][fd][1] = pos + len(chunk)
-            if chunk:
-                u.mem_write(dst, chunk)
-            u.mem_write(act_va, struct.pack("<I", len(chunk)))
-            u.reg_write(R.UC_ARM64_REG_X0, 0)
+            if state["fail_read"]:
+                u.mem_write(act_va, struct.pack("<I", 0))
+                u.reg_write(R.UC_ARM64_REG_X0, 0xFFFFFFFF)
+            else:
+                path, pos = state["open_fds"][fd]
+                buf = state["vfs"][path]
+                chunk = bytes(buf[pos : pos + n])
+                state["open_fds"][fd][1] = pos + len(chunk)
+                if chunk:
+                    u.mem_write(dst, chunk)
+                u.mem_write(act_va, struct.pack("<I", len(chunk)))
+                u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_WRITE:
             fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
             src = u.reg_read(R.UC_ARM64_REG_X1)
             n = u.reg_read(R.UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_va = u.reg_read(R.UC_ARM64_REG_X3)
-            path, pos = state["open_fds"][fd]
-            buf = state["vfs"][path]
-            chunk = bytes(u.mem_read(src, n))
-            if pos > len(buf):
-                buf.extend(b"\x00" * (pos - len(buf)))
-            buf[pos : pos + len(chunk)] = chunk
-            state["open_fds"][fd][1] = pos + len(chunk)
-            u.mem_write(act_va, struct.pack("<I", len(chunk)))
-            u.reg_write(R.UC_ARM64_REG_X0, 0)
+            state["write_calls"] += 1
+            if state["fail_write"] or (state["fail_write_at"] and state["write_calls"] == state["fail_write_at"]):
+                u.mem_write(act_va, struct.pack("<I", 0))
+                u.reg_write(R.UC_ARM64_REG_X0, 0xFFFFFFFF)
+            else:
+                path, pos = state["open_fds"][fd]
+                buf = state["vfs"][path]
+                chunk = bytes(u.mem_read(src, n))
+                if pos > len(buf):
+                    buf.extend(b"\x00" * (pos - len(buf)))
+                buf[pos : pos + len(chunk)] = chunk
+                state["open_fds"][fd][1] = pos + len(chunk)
+                u.mem_write(act_va, struct.pack("<I", len(chunk)))
+                u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_SEEK64:
             fd = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
             off = u.reg_read(R.UC_ARM64_REG_X1)
@@ -293,7 +316,7 @@ def run_tests() -> None:
                 newp = ln + off
             state["open_fds"][fd][1] = max(0, newp)
             u.mem_write(pos_va, struct.pack("<q", state["open_fds"][fd][1]))
-            u.reg_write(R.UC_ARM64_REG_X0, 1)  # 1 = OK on Z50II C1.03!
+            u.reg_write(R.UC_ARM64_REG_X0, 0 if state["fail_seek"] else 1)
         elif addr == FW_FUNCS.FILE_UNLINK:
             path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
             state["unlinked"].append(path)
@@ -371,6 +394,21 @@ def run_tests() -> None:
         call(syms["z502_gyro_gcsv_menu_pick"], mode)
         assert call(syms["z502_gyro_gcsv_menu_get"]) == mode
     print("PASS 1: 4-mode Word2 bits 11..12 persistence (Off/Embed/Sidecar/Both) verified")
+
+    call(syms["z502_gyro_gcsv_menu_pick"], 9)
+    assert call(syms["z502_gyro_gcsv_menu_get"]) == 0
+    call(syms["z502_gyro_gcsv_menu_pick"], 2)
+    gflags = struct.unpack("<I", uc.mem_read(FW_DATA.GATE_STATE_VA + 0x10, 4))[0]
+    uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", gflags | 2))
+    alloc_before = state["alloc_count"]
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4609.~OV", cmd=4, flags=0x301)
+    assert state["alloc_count"] == alloc_before
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    assert state["i2c_writes"] == [] and state["vfs"] == {}
+    uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", gflags))
+    call(syms["z502_gyro_gcsv_menu_pick"], 0)
+    print("PASS invalid menu index and gate-disabled file-open/IMU/tick passthrough OK")
 
     # PASS 2: OFF mode -> zero heap allocs, zero I2C writes, zero SD files
     call_file_open("A:\\DCIM\\100NIKON\\DSC_0001.~OV", cmd=4, flags=0x301)
@@ -525,6 +563,124 @@ def run_tests() -> None:
     call(syms["z502_gyro_imu_poll_wrap"])
     assert state["i2c_writes"] == []
     print("PASS 5: Non-ICM chip guard verified (0 I2C writes)")
+
+    uc.mem_write(FW_DATA.IMU_IS_ICM_VA, struct.pack("<B", 1))
+    uc.mem_write(slot_va, struct.pack("<Q", 0))
+    uc.mem_write(ANC_BUF_VA, b"\x00" * 128)
+    uc.mem_write(slot_va, struct.pack("<Q", ANC_BUF_VA))
+    state["vfs"].clear()
+    state["open_fds"].clear()
+    state["unlinked"].clear()
+    state["fifo_queue"].clear()
+    state["i2c_writes"].clear()
+    state["i2c_locked"] = False
+
+    def start_embed_clip(tag: str) -> str:
+        base = f"A:\\DCIM\\100NIKON\\{tag}"
+        call(syms["z502_gyro_gcsv_menu_pick"], 3)
+        call_file_open(base + ".~OV", cmd=4, flags=0x301)
+        call(syms["z502_gyro_imu_poll_wrap"])
+        for _ in range(4):
+            state["fifo_queue"].extend(_make_gyro_pkt(1000, -500, 200))
+        call(syms["z502_gyro_imu_poll_wrap"])
+        call(syms["z502_gyro_gcsv_tick"])
+        call(syms["z502_gyro_movie_stop_wrap"], 0)
+        call(syms["z502_gyro_imu_poll_wrap"])
+        call(syms["z502_gyro_gcsv_tick"])
+        return base
+
+    base = start_embed_clip("ERR_4610")
+    mov_path = base + ".MOV"
+    tiny = b"ftyp" + b"\x00" * 64
+    state["vfs"][mov_path] = bytearray(tiny)
+    for _ in range(3):
+        call(syms["z502_gyro_gcsv_tick"])
+    assert bytes(state["vfs"][mov_path]) == tiny
+    assert base + ".gyr" in state["unlinked"] and base + ".gyr" not in state["vfs"]
+
+    base = start_embed_clip("ERR_4611")
+    mov_path = base + ".MOV"
+    ftyp_only = _box(b"ftyp", b"qt  \x20\x05\x03\x00qt  \x00\x00\x00\x00") + b"\x00" * 0x11000
+    state["vfs"][mov_path] = bytearray(ftyp_only)
+    for _ in range(3):
+        call(syms["z502_gyro_gcsv_tick"])
+    assert bytes(state["vfs"][mov_path]) == ftyp_only
+
+    valid_small = _make_z50ii_stock_mov(nf=4, w=3840, h=2160, vts=30000, vdelta=1001)
+    for tag, setup, cleanup in (
+        ("ERR_4612", lambda b: state["fail_open"].add(b + ".gyr"), lambda b: state["fail_open"].discard(b + ".gyr")),
+        ("ERR_4613", lambda b: state.__setitem__("fail_seek", True), lambda b: state.__setitem__("fail_seek", False)),
+        ("ERR_4614", lambda b: state.__setitem__("fail_read", True), lambda b: state.__setitem__("fail_read", False)),
+        ("ERR_4615", lambda b: state.__setitem__("fail_write", True), lambda b: state.__setitem__("fail_write", False)),
+    ):
+        base = start_embed_clip(tag)
+        mov_path = base + ".MOV"
+        state["vfs"][mov_path] = bytearray(valid_small)
+        setup(base)
+        for _ in range(3):
+            call(syms["z502_gyro_gcsv_tick"])
+        cleanup(base)
+        assert bytes(state["vfs"][mov_path]) == valid_small, tag
+        assert base + ".gyr" in state["unlinked"]
+
+    base = start_embed_clip("ERR_4616")
+    mov_path = base + ".MOV"
+    state["vfs"][mov_path] = bytearray(valid_small)
+    state["write_calls"] = 0
+    state["fail_write_at"] = 3
+    for _ in range(3):
+        call(syms["z502_gyro_gcsv_tick"])
+    state["fail_write_at"] = 0
+    assert base + ".gyr" in state["unlinked"]
+
+    base = start_embed_clip("ERR_4617")
+    mov_path = base + ".MOV"
+    state["vfs"][mov_path] = bytearray(valid_small)
+    state["write_calls"] = 0
+    state["fail_write_at"] = 2
+    for _ in range(3):
+        call(syms["z502_gyro_gcsv_tick"])
+    state["fail_write_at"] = 0
+    assert base + ".gyr" in state["unlinked"]
+
+    base = start_embed_clip("ERR_4618")
+    for _ in range(50):
+        call(syms["z502_gyro_gcsv_tick"])
+    assert base + ".gyr" in state["unlinked"]
+
+    uc.mem_write(slot_va, struct.pack("<Q", 0))
+    uc.mem_write(ANC_BUF_VA, b"\x00" * 128)
+    uc.mem_write(slot_va, struct.pack("<Q", ANC_BUF_VA))
+    state["vfs"].clear()
+    state["open_fds"].clear()
+    state["fifo_queue"].clear()
+    state["fail_alloc"] = True
+    alloc_before = state["alloc_count"]
+    call(syms["z502_gyro_gcsv_menu_pick"], 2)
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4620.~OV", cmd=4, flags=0x301)
+    assert state["alloc_count"] == alloc_before + 1
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    state["fifo_queue"].extend(_make_gyro_pkt(1000, -500, 200))
+    call(syms["z502_gyro_gcsv_tick"])
+    assert state["vfs"] == {}
+    state["fail_alloc"] = False
+    state["fifo_queue"].clear()
+
+    state["fail_creat"] = True
+    call(syms["z502_gyro_gcsv_menu_pick"], 2)
+    call_file_open("A:\\DCIM\\100NIKON\\DSC_4621.~OV", cmd=4, flags=0x301)
+    call(syms["z502_gyro_imu_poll_wrap"])
+    for _ in range(4):
+        state["fifo_queue"].extend(_make_gyro_pkt(1000, -500, 200))
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    call(syms["z502_gyro_movie_stop_wrap"], 0)
+    call(syms["z502_gyro_imu_poll_wrap"])
+    call(syms["z502_gyro_gcsv_tick"])
+    assert state["vfs"] == {}
+    state["fail_creat"] = False
+    print("PASS gate/invalid-pick/heap/creat/short-MOV/missing-moov/seek/read/write/timeout error paths OK")
     print("GYRO GCSV + EMBED UNICORN OK")
 
 

@@ -214,7 +214,7 @@ def build(*, stock: bytes, preset: str = "base", feature_names: list[str] | None
     allocated_menu_items: list[dict] = []
     ext_symbols: dict[str, int] | None = None
 
-    if has_fwver or menu_specs or "raw_precapture" in feat_name_set:
+    if has_fwver or menu_specs or "high_speed_raw" in feat_name_set:
         gen_dir.mkdir(parents=True, exist_ok=True)
         include_dirs.append(gen_dir)
         ext_symbols = {
@@ -263,8 +263,6 @@ def build(*, stock: bytes, preset: str = "base", feature_names: list[str] | None
         _claim_slot(int(fw_sym.FW_DATA.GYRO_ANCHOR_TEXT_SLOT), "gyro_gcsv:anchor")
     if "face_priority" in feat_name_set:
         _claim_slot(int(fw_sym.FW_DATA.FACE_PRIO_ANCHOR_TEXT_SLOT), "face_priority:anchor")
-    if "film_grain" in feat_name_set:
-        _claim_slot(int(fw_sym.FW_DATA.FILM_GRAIN_ANCHOR_TEXT_SLOT), "film_grain:anchor")
     if "battery_pct" in feat_name_set:
         _claim_slot(int(fw_sym.FW_DATA.BATT_STATE_TEXT_SLOT), "battery_pct:state")
         _claim_slot(int(fw_sym.FW_DATA.BATT_HUD_TEXT_SLOT), "battery_pct:hud")

@@ -176,15 +176,23 @@ def _make_uc(elf_bytes: bytes):
         "read_fds": {},   # fd -> [bytes, pos]
         "write_fds": {},  # fd -> path
         "next_fd": 30,
+        "alloc_fail": False,
+        "open_fail": False,
+        "read_fail": False,
+        "creat_fail": 0,
+        "write_fail": False,
     }
 
     def on_code(u, addr, _sz, _ud):
         if addr == FW_FUNCS.HEAP_ALLOC:
             sz = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
-            ptr = env["heap_ptr"]
-            env["heap_ptr"] = (ptr + sz + 63) & ~63
             env["allocs"] += 1
-            u.reg_write(UC_ARM64_REG_X0, ptr)
+            if env["alloc_fail"]:
+                u.reg_write(UC_ARM64_REG_X0, 0)
+            else:
+                ptr = env["heap_ptr"]
+                env["heap_ptr"] = (ptr + sz + 63) & ~63
+                u.reg_write(UC_ARM64_REG_X0, ptr)
         elif addr == FW_FUNCS.DCACHE_CLEAN:
             env["dcache_cleans"] += 1
         elif addr == FW_FUNCS.PA_TO_VA:
@@ -207,7 +215,7 @@ def _make_uc(elf_bytes: bytes):
             u.reg_write(UC_ARM64_REG_X0, 2)  # stock writer mode passthrough
         elif addr == FW_FUNCS.FILE_OPEN:
             path = _read_cstr(u, u.reg_read(UC_ARM64_REG_X0))
-            if path in env["files"]:
+            if not env["open_fail"] and path in env["files"]:
                 fd = env["next_fd"]
                 env["next_fd"] += 1
                 env["read_fds"][fd] = [bytes(env["files"][path]), 0]
@@ -219,7 +227,9 @@ def _make_uc(elf_bytes: bytes):
             dst = u.reg_read(UC_ARM64_REG_X1)
             n = u.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_ptr = u.reg_read(UC_ARM64_REG_X3)
-            if fd not in env["read_fds"]:
+            if fd not in env["read_fds"] or env["read_fail"]:
+                if act_ptr:
+                    u.mem_write(act_ptr, struct.pack("<I", 0))
                 u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
             else:
                 data, pos = env["read_fds"][fd]
@@ -232,20 +242,31 @@ def _make_uc(elf_bytes: bytes):
                 u.reg_write(UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_CREAT:
             path = _read_cstr(u, u.reg_read(UC_ARM64_REG_X0))
-            fd = env["next_fd"]
-            env["next_fd"] += 1
-            env["write_fds"][fd] = path
-            env["files"][path] = bytearray()
-            u.reg_write(UC_ARM64_REG_X0, fd)
+            fail = env["creat_fail"] == 1 or (env["creat_fail"] == 2 and env.get("creat_failed_once", False) is False)
+            if fail:
+                if env["creat_fail"] == 2:
+                    env["creat_failed_once"] = True
+                u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
+            else:
+                fd = env["next_fd"]
+                env["next_fd"] += 1
+                env["write_fds"][fd] = path
+                env["files"][path] = bytearray()
+                u.reg_write(UC_ARM64_REG_X0, fd)
         elif addr == FW_FUNCS.FILE_WRITE:
             fd = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
             src = u.reg_read(UC_ARM64_REG_X1)
             n = u.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
             act_ptr = u.reg_read(UC_ARM64_REG_X3)
-            env["files"][env["write_fds"][fd]].extend(bytes(u.mem_read(src, n)))
-            if act_ptr:
-                u.mem_write(act_ptr, struct.pack("<I", n))
-            u.reg_write(UC_ARM64_REG_X0, 0)
+            if env["write_fail"]:
+                if act_ptr:
+                    u.mem_write(act_ptr, struct.pack("<I", 0))
+                u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
+            else:
+                env["files"][env["write_fds"][fd]].extend(bytes(u.mem_read(src, n)))
+                if act_ptr:
+                    u.mem_write(act_ptr, struct.pack("<I", n))
+                u.reg_write(UC_ARM64_REG_X0, 0)
         elif addr == FW_FUNCS.FILE_CLOSE:
             fd = u.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
             env["read_fds"].pop(fd, None)
@@ -479,6 +500,105 @@ def main() -> int:
         call(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
         assert _read_ss_override(uc) == (0, 0, 0)
         print(f"PASS 3: Full on-camera VIP Enroll + Re-ID AF lock + VIP1>VIP2 priority + Clear All OK ({model_desc})")
+
+        uc2, env2, call2 = _make_uc(elf_bytes)
+        call2(syms["z502_gate_tick"])
+        flags = struct.unpack("<I", uc2.mem_read(FW_DATA.GATE_STATE_VA + 0x10, 4))[0]
+        call2(syms["z502_face_prio_menu_pick"], 4)
+        uc2.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", flags | 2))
+        call2(syms["z502_face_prio_tick"])
+        assert env2["allocs"] == 0
+        _write_db(uc2, scene3)
+        _clear_ss_override(uc2)
+        call2(syms["z502_face_ss_select_wrap"], SUBJECT_DB_VA, 2)
+        assert _read_ss_override(uc2) == (0, 0, 0)
+        inv = env2["inval_calls"]
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        assert env2["inval_calls"] == inv + 1
+        assert call2(syms["z502_face_shutter_enroll_wrap"]) == 2
+        env2["manual_target"] = 2
+        call2(syms["z502_face_ss_manual_wrap"], SUBJECT_DB_VA, 2, OUT_GID_VA, 0, 0)
+        uc2.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", flags))
+        call2(syms["z502_face_prio_menu_pick"], 99)
+        assert call2(syms["z502_face_prio_menu_get"]) == 0
+        call2(syms["z502_face_enroll_menu_pick"], 99)
+        assert call2(syms["z502_face_enroll_menu_get"]) == 0
+
+        call2(syms["z502_face_prio_menu_pick"], 4)
+        env2["alloc_fail"] = True
+        call2(syms["z502_face_enroll_menu_pick"], 1)
+        assert call2(syms["z502_face_enroll_menu_get"]) == 0
+        for _ in range(12):
+            call2(syms["z502_gate_tick"])
+        call2(syms["z502_face_prio_tick"])
+        env2["alloc_fail"] = False
+
+        env2["files"].clear()
+        env2["read_fds"].clear()
+        env2["write_fds"].clear()
+        call2(syms["z502_face_prio_menu_pick"], 0)
+        call2(syms["z502_face_enroll_menu_pick"], 1)
+        assert call2(syms["z502_face_enroll_menu_get"]) == 1
+        call2(syms["z502_face_prio_tick"])
+        assert call2(syms["z502_face_enroll_menu_get"]) == 0
+
+        bad_a1a = b"BAD!" + b"\x00" * (106592 - 4)
+        env2["files"]["A:\\FACE_VIP\\FACEMDL_A1A.BIN"] = bad_a1a
+        call2(syms["z502_face_enroll_menu_pick"], 1)
+        call2(syms["z502_face_prio_tick"])
+        assert call2(syms["z502_face_enroll_menu_get"]) == 0
+
+        env2["files"]["A:\\FACE_VIP\\FACEMDL_A1A.BIN"] = _make_synthetic_a1a()
+        env2["files"]["A:\\FACE_VIP\\VIP_GAL.BIN"] = b"BADG" + b"\x00" * 2044
+        env2["creat_fail"] = 1
+        call2(syms["z502_face_enroll_menu_pick"], 5)
+        call2(syms["z502_face_prio_tick"])
+        assert call2(syms["z502_face_enroll_menu_get"]) == 0
+        env2["creat_fail"] = 0
+        env2["write_fail"] = True
+        call2(syms["z502_face_enroll_menu_pick"], 5)
+        call2(syms["z502_face_prio_tick"])
+        env2["write_fail"] = False
+        env2["creat_fail"] = 2
+        env2["creat_failed_once"] = False
+        call2(syms["z502_face_enroll_menu_pick"], 5)
+        call2(syms["z502_face_prio_tick"])
+        assert "A:\\VIP_GAL.BIN" in env2["files"] and len(env2["files"]["A:\\VIP_GAL.BIN"]) == 2048
+        env2["creat_fail"] = 0
+
+        y2, u2, v2 = _make_yuv_scene([(44, 59, 36, 42, (200, 105, 165)), (132, 59, 36, 42, (95, 165, 95))])
+        _write_cv_frame(uc2, y2, u2, v2)
+        call2(syms["z502_face_enroll_menu_pick"], 1)
+        call2(syms["z502_face_cv_frame_wrap"], 0)
+        uc2.mem_write(CV_IN_VA + 0x88, struct.pack("<Q", 0))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x28, struct.pack("<H", 0))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x36, struct.pack("<H", 0))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x38, struct.pack("<h", 0))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x38, struct.pack("<h", 1000))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x50, struct.pack("<Q", 0))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        _write_cv_frame(uc2, y2, u2, v2)
+        uc2.mem_write(IMG_DESC_VA + 0x50, struct.pack("<Q", 0x12345))
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+
+        _write_db(uc2, [(1, 0, 160, 212, 16, 16), (2, 0, 480, 212, 16, 16)])
+        _write_cv_frame(uc2, y2, u2, v2)
+        call2(syms["z502_face_cv_frame_wrap"], CV_IN_VA)
+        assert call2(syms["z502_face_shutter_enroll_wrap"]) == 2
+        call2(syms["z502_face_prio_tick"])
+        assert call2(syms["z502_face_enroll_menu_get"]) == 1 and env2["beeps"] == 0
+        call2(syms["z502_face_enroll_menu_pick"], 0)
+        print("PASS gate/menu/heap/model/gallery/file-failure and CV-frame guard paths OK")
         print("FACE PRIORITY + VIP REID TESTS OK")
     return 0
 

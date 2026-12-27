@@ -10,7 +10,7 @@
 
 enum {
     Z502_BATT_MODE_PERCENT = 0u, /* default: smooth % (e.g. " 85%", "100%") */
-    Z502_BATT_MODE_VOLTAGE = 1u, /* live smoothed voltage (e.g. "7.8V") */
+    Z502_BATT_MODE_BARS = 1u,    /* five-bar OSD battery gauge (white foreground, transparent empty cells, low-voltage red pulse) */
 };
 
 typedef struct {
@@ -21,9 +21,10 @@ typedef struct {
     uint32_t above_cnt;   /* consecutive samples >= disp_pct + 8 */
     uint32_t mode;        /* Z502_BATT_MODE_* */
     uint32_t mode_loaded; /* 1 once synced from 0x0F0B */
+    uint32_t blink_cnt;   /* Bars-mode low-voltage pulse draw counter */
 } z502_batt_state_t;
 
-_Static_assert(sizeof(z502_batt_state_t) == 28u, "z502_batt_state_t size");
+_Static_assert(sizeof(z502_batt_state_t) == 32u, "z502_batt_state_t size");
 _Static_assert(sizeof(z502_batt_state_t) <= 44u, "fits aligned inside 51B TEXT_INIT slot 0x12A");
 
 /* Direct-BL replacement for HUD_ICON_DRAW (0x4041F6C4) on views 0x15..0x18 */

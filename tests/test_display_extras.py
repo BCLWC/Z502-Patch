@@ -18,6 +18,9 @@ from unicorn.arm64_const import (
     UC_ARM64_REG_X2,
     UC_ARM64_REG_X3,
     UC_ARM64_REG_X4,
+    UC_ARM64_REG_X5,
+    UC_ARM64_REG_X6,
+    UC_ARM64_REG_X7,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -129,7 +132,10 @@ def main() -> None:
     def call(fn_name: str, *args: int) -> int:
         uc.reg_write(UC_ARM64_REG_SP, STACK_VA)
         uc.reg_write(UC_ARM64_REG_LR, SENTINEL)
-        regs = (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3, UC_ARM64_REG_X4)
+        regs = (
+            UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3,
+            UC_ARM64_REG_X4, UC_ARM64_REG_X5, UC_ARM64_REG_X6, UC_ARM64_REG_X7,
+        )
         for r, v in zip(regs, args):
             uc.reg_write(r, v)
         uc.emu_start(syms[fn_name], SENTINEL, count=200000)
@@ -272,6 +278,140 @@ def main() -> None:
     tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
     assert (tw >> 16, th >> 16) == (3840, 1604), (tw >> 16, th >> 16)
     print("PASS 3: Video Aspect Crop (Video-only Mask + Wave5 H.265/H.264 confWin + tkhd 3840x1604) OK")
+
+    # lens HUD boundary formatting, draw hook, theme/warm color, invalid pick and gate guard
+    hud_calls.clear()
+    call("z502_lens_hud_menu_pick", 7)
+    assert call("z502_lens_hud_menu_get") == 0
+    call("z502_lens_hud_menu_pick", 0)
+    uc.mem_write(0x0A03F81000, b"STOCK\x00")
+    call("z502_lens_hud_draw_hook", 0x15, 0x3B, 0, 0x0A03F81000, 0x12)
+    assert hud_calls[0][3] == "STOCK" and hud_calls[0][4] == 0x12
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x00")
+    uc.mem_write(FW_DATA.HUD_WARM_MODE_VA, b"\x00")
+    uc.mem_write(lv + 0x316, b"\x00")
+    uc.mem_write(lv + 0x58, struct.pack("<I", 500))
+    uc.mem_write(lv + 0x320, struct.pack("<i", 2400))
+    uc.mem_write(lv + 0x3C1, b"\x00")
+    call("z502_lens_hud_menu_pick", 1)
+    hud_calls.clear()
+    call("z502_lens_hud_draw_hook", 0x15, 0x3B, 0, 0x0A03F81000, 0x12)
+    assert hud_calls[-1][3] == "50mm" and hud_calls[-1][4] == 0x12
+    for focal_val, expected in ((0, "--mm"), (100000, "--mm"), (99990, "9999mm")):
+        uc.mem_write(lv + 0x316, b"\x00")
+        uc.mem_write(lv + 0x58, struct.pack("<I", focal_val))
+        hud_calls.clear()
+        call("z502_lens_hud_refresh")
+        assert hud_calls[-1][3] == expected, (focal_val, hud_calls)
+    uc.mem_write(lv + 0x316, b"\x01")
+    uc.mem_write(lv + 0x318, struct.pack("<I", 12345))
+    hud_calls.clear()
+    call("z502_lens_hud_refresh")
+    assert hud_calls[-1][3] == "1234.5mm", hud_calls
+    uc.mem_write(lv + 0x58, struct.pack("<I", 500))
+    call("z502_lens_hud_menu_pick", 2)
+    for dist_mm, inf_flag, expected in (
+        (0, 0, "--m"), (-5, 0, "INF"), (100000, 0, "INF"),
+        (999, 0, "1.0m"), (9999, 0, "10.0m"), (10000, 0, "10m"),
+    ):
+        uc.mem_write(lv + 0x3C1, bytes([inf_flag]))
+        uc.mem_write(lv + 0x320, struct.pack("<i", dist_mm))
+        hud_calls.clear()
+        call("z502_lens_hud_refresh")
+        assert hud_calls[-1][3] == expected, (dist_mm, inf_flag, hud_calls)
+    uc.mem_write(FW_DATA.HUD_WARM_MODE_VA, b"\x01")
+    hud_calls.clear()
+    call("z502_lens_hud_refresh")
+    assert hud_calls[-1][4] == 0x35, hud_calls
+    uc.mem_write(FW_DATA.HUD_WARM_MODE_VA, b"\x00")
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x02")
+    hud_calls.clear()
+    call("z502_lens_hud_refresh")
+    assert hud_calls == []
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x00")
+    call("z502_lens_hud_menu_pick", 1)
+    uc.mem_write(lv + 0x316, b"\x00")
+    uc.mem_write(lv + 0x58, struct.pack("<I", 500))
+    gate_flags = struct.unpack("<I", uc.mem_read(gate_va + 0x10, 4))[0]
+    uc.mem_write(gate_va + 0x10, struct.pack("<I", gate_flags | 2))
+    hud_calls.clear()
+    call("z502_lens_hud_refresh")
+    assert hud_calls == []
+    call("z502_lens_hud_draw_hook", 0x15, 0x3B, 0, 0x0A03F81000, 0x12)
+    assert hud_calls[-1][3] == "STOCK" and hud_calls[-1][4] == 0x12
+    uc.mem_write(gate_va + 0x10, struct.pack("<I", gate_flags))
+    print("PASS lens HUD edge formats, draw hook, warm/Info theme, invalid pick and gate guard OK")
+
+    # frame guides remaining modes, crop_dims boundaries, rec hook paths and gate guard
+    uc.mem_write(FW_DATA.HUD_WARM_MODE_VA, b"\x01")
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x00")
+    expected_boxes = {
+        3: (72000 // 235 & ~1, 38 + (406 - (72000 // 235 & ~1)) // 2 & ~1),
+        4: (406 & ~1, (720 - (406 & ~1)) // 2 & ~1),
+        5: ((406 * 4 // 5) & ~1, (720 - ((406 * 4 // 5) & ~1)) // 2 & ~1),
+    }
+    for fg_mode in (3, 4, 5):
+        call("z502_frame_guides_menu_pick", fg_mode)
+        assert call("z502_frame_guides_menu_get") == fg_mode
+        rect_calls.clear()
+        flush_calls.clear()
+        call("z502_frame_guides_draw", 0x17)
+        assert len(rect_calls) == 4 and flush_calls == [0], (fg_mode, rect_calls, flush_calls)
+        assert rect_calls[0][4] == 0 and rect_calls[1][4] == 0
+        assert rect_calls[2][4] == 0x35 and rect_calls[3][4] == 0x35, (fg_mode, rect_calls)
+        if fg_mode in (4, 5):
+            assert rect_calls[0][0] == 0 and rect_calls[0][2] == expected_boxes[fg_mode][1], (fg_mode, rect_calls)
+        else:
+            assert rect_calls[0][1] == 38 and rect_calls[0][3] == expected_boxes[fg_mode][1], (fg_mode, rect_calls)
+    uc.mem_write(FW_DATA.HUD_WARM_MODE_VA, b"\x00")
+    call("z502_frame_guides_menu_pick", 6)
+    assert call("z502_frame_guides_menu_get") == 0
+    call("z502_persist_set_field_w3", 6, 7, 6)
+    assert call("z502_frame_guides_menu_get") == 0
+    scratch = 0x0A03F80000
+    uc.mem_write(scratch, b"\x00" * 0x40)
+    call("z502_frame_guides_menu_pick", 2)
+    assert call("z502_frame_guides_crop_dims", 3840, 2160, scratch, scratch + 4, scratch + 8, scratch + 12, scratch + 16, scratch + 20) == 1
+    assert struct.unpack("<6I", uc.mem_read(scratch, 24)) == (3840, 1604, 0, 0, 278, 278)
+    call("z502_frame_guides_menu_pick", 5)
+    assert call("z502_frame_guides_crop_dims", 3840, 2160, scratch, scratch + 4, scratch + 8, scratch + 12, scratch + 16, scratch + 20) == 1
+    assert struct.unpack("<6I", uc.mem_read(scratch, 24)) == (1728, 2160, 1056, 1056, 0, 0)
+    call("z502_frame_guides_menu_pick", 3)
+    assert call("z502_frame_guides_crop_dims", 3840, 2160, 0, 0, 0, 0, 0, 0) == 1
+    call("z502_frame_guides_menu_pick", 4)
+    assert call("z502_frame_guides_crop_dims", 3840, 2160, scratch, scratch + 4, scratch + 8, scratch + 12, scratch + 16, scratch + 20) == 1
+    assert struct.unpack("<6I", uc.mem_read(scratch, 24)) == (2160, 2160, 840, 840, 0, 0)
+    for w, h in ((255, 1080), (1920, 255), (1921, 1080), (1920, 1081)):
+        assert call("z502_frame_guides_crop_dims", w, h, 0, 0, 0, 0, 0, 0) == 0, (w, h)
+    call("z502_frame_guides_menu_pick", 1)
+    assert call("z502_frame_guides_crop_dims", 256, 2000, 0, 0, 0, 0, 0, 0) == 0
+    call("z502_frame_guides_menu_pick", 2)
+    assert call("z502_frame_guides_crop_dims", 256, 1080, 0, 0, 0, 0, 0, 0) == 0
+    assert call("z502_frame_guides_crop_dims", 3840, 200, 0, 0, 0, 0, 0, 0) == 0
+    call("z502_frame_guides_menu_pick", 0)
+    assert call("z502_frame_guides_crop_dims", 3840, 2160, 0, 0, 0, 0, 0, 0) == 0
+    call("z502_frame_guides_menu_pick", 1)
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x00")
+    rect_calls.clear()
+    flush_calls.clear()
+    call("z502_frame_guides_rec_flush_hook", 0)
+    assert len(rect_calls) == 4 and flush_calls == [0], (rect_calls, flush_calls)
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x02")
+    rect_calls.clear()
+    flush_calls.clear()
+    call("z502_frame_guides_rec_flush_hook", 1)
+    assert rect_calls == [] and flush_calls == [1]
+    uc.mem_write(FW_DATA.HUD_BG_THEME_VA, b"\x00")
+    uc.mem_write(gate_va + 0x10, struct.pack("<I", gate_flags | 2))
+    rect_calls.clear()
+    flush_calls.clear()
+    call("z502_frame_guides_draw", 0x17)
+    assert rect_calls == [] and flush_calls == []
+    call("z502_frame_guides_rec_flush_hook", 1)
+    assert rect_calls == [] and flush_calls == [1]
+    uc.mem_write(gate_va + 0x10, struct.pack("<I", gate_flags))
+    call("z502_frame_guides_menu_pick", 0)
+    print("PASS frame-guide modes 2.35:1/1:1/4:5, crop_dims guards, rec hook paths, invalid pick/persist and gate guard OK")
 
     print("\nALL DISPLAY EXTRAS TESTS PASSED!")
 

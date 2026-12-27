@@ -41,16 +41,19 @@ def test_target_consistency() -> None:
     assert int(defs["FW_SND_BEEP_VOL_VA"].rstrip("ULL"), 16) == sym.FW_DATA.SND_BEEP_VOL_VA
     assert int(defs["FW_SHUTTER_ANCHOR_VA"].rstrip("ULL"), 16) == sym.FW_DATA.SHUTTER_ANCHOR_VA
     assert int(defs["FW_SHUTTER_ANCHOR_SIZE"].rstrip("u")) == sym.FW_DATA.SHUTTER_ANCHOR_SIZE
-    assert int(defs["FW_RAW_PRECAP_STATE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.RAW_PRECAP_STATE_VA
-    assert int(defs["FW_RAW_PRECAP_STATE_SIZE"].rstrip("u")) == sym.FW_DATA.RAW_PRECAP_STATE_SIZE
+    assert int(defs["FW_HIGH_SPEED_RAW_STATE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HIGH_SPEED_RAW_STATE_VA
+    assert int(defs["FW_HIGH_SPEED_RAW_STATE_SIZE"].rstrip("u")) == sym.FW_DATA.HIGH_SPEED_RAW_STATE_SIZE
     assert int(defs["FW_HSFC_MODE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HSFC_MODE_VA
+    assert int(defs["FW_DRIVE_CATEGORY_VA"].rstrip("ULL"), 16) == sym.FW_DATA.DRIVE_CATEGORY_VA
+    assert int(defs["FW_DRIVE_CATEGORY_CONTINUOUS"].rstrip("u")) == sym.FW_DATA.DRIVE_CATEGORY_CONTINUOUS
+    assert int(defs["FW_PROP_DRIVE_GROUP_VA"].rstrip("ULL"), 16) == sym.FW_DATA.PROP_DRIVE_GROUP_VA
+    assert int(defs["FW_DRIVE_GROUP_C15C30"].rstrip("u")) == sym.FW_DATA.DRIVE_GROUP_C15C30
     assert int(defs["FW_BATT_MV_VA"].rstrip("ULL"), 16) == sym.FW_DATA.BATT_MV_VA
     assert int(defs["FW_HUD_BG_THEME_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_BG_THEME_VA
     assert int(defs["FW_HUD_WARM_MODE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_WARM_MODE_VA
+    assert int(defs["FW_HUD_VIEW_TABLE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_VIEW_TABLE_VA
     assert int(defs["FW_BATT_STATE_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_STATE_TEXT_SLOT
     assert int(defs["FW_BATT_HUD_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_HUD_TEXT_SLOT
-    assert int(defs["FW_FILM_GRAIN_ANCHOR_SLOT"].rstrip("u"), 0) == sym.FW_DATA.FILM_GRAIN_ANCHOR_TEXT_SLOT
-    assert int(defs["FW_PERSIST_WORD4_CAND_VA"].rstrip("ULL"), 16) == sym.FW_DATA.PERSIST_WORD4_CANDIDATE_VA
     for c_name, py_name in (
         ("FW_FN_A2_STOCK_MARK", "A2_STOCK_MARK"),
         ("FW_FN_A2_STOCK_KEEP", "A2_STOCK_KEEP"),
@@ -59,9 +62,7 @@ def test_target_consistency() -> None:
         ("FW_FN_A2_STOCK_PRE_COUNT", "A2_STOCK_PRE_COUNT"),
         ("FW_FN_HUD_ICON_DRAW", "HUD_ICON_DRAW"),
         ("FW_FN_HUD_TEXT_DRAW", "HUD_TEXT_DRAW"),
-        ("FW_FN_DCACHE_CVAC", "DCACHE_CVAC"),
         ("FW_FN_DCACHE_CLEAN", "DCACHE_CLEAN"),
-        ("FW_FN_HW_JPEG_ENCODE", "HW_JPEG_ENCODE"),
         ("FW_FN_OS_MTX_UNLOCK", "OS_MTX_UNLOCK"),
         ("FW_FN_OS_MTX_LOCK", "OS_MTX_LOCK"),
         ("FW_FN_OS_MTX_TIMEDLOCK", "OS_MTX_TIMEDLOCK"),
@@ -206,7 +207,7 @@ def test_build_shutter_sound_preset() -> None:
         assert manifest["features"] == ["gate", "fwver", "shutter_sound"]
         assert manifest["tick_fns"] == ["z502_gate_tick", "z502_shutter_sound_tick"]
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_volume"
+            "shutter_sound", "shutter_sd_more", "shutter_volume"
         ]
         assert all(m["target"] == "camera_sounds" for m in manifest["menu_items"])
         assert len(manifest["data_patches"]) == 7  # 1 fwver + 5 cam_sounds + 1 sub_setup
@@ -227,17 +228,16 @@ def test_build_shutter_sound_preset() -> None:
     with tempfile.TemporaryDirectory() as td:
         manifest = builder.build(stock=stock, preset="combo", out_dir=Path(td), dry_run=False)
         assert manifest["features"] == [
-            "gate", "fwver", "shutter_sound", "raw_precapture", "film_grain", "battery_pct",
+            "gate", "fwver", "shutter_sound", "high_speed_raw", "battery_pct",
             "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["tick_fns"] == [
-            "z502_gate_tick", "z502_shutter_sound_tick", "z502_raw_precap_tick", "z502_ai_models_tick", "z502_gyro_gcsv_tick",
+            "z502_gate_tick", "z502_shutter_sound_tick", "z502_high_speed_raw_tick", "z502_ai_models_tick", "z502_gyro_gcsv_tick",
         ]
         assert [m["id"] for m in manifest["menu_items"]] == [
-            "shutter_sound", "shutter_volume",
-            "raw_precapture", "raw_precap_burst",
-            "film_grain", "film_grain_size",
-            "battery_pct", "lens_hud", "frame_guides",
+            "shutter_sound", "shutter_sd_more", "shutter_volume",
+            "high_speed_raw", "high_speed_raw_burst", "battery_pct",
+            "lens_hud", "frame_guides",
             "ai_bird", "ai_other", "video_orient", "gyro_gcsv", "video_bitrate",
         ]
         assert manifest["verification"]["ok"] is True
@@ -254,7 +254,88 @@ def test_build_persist_probe_preset() -> None:
         assert manifest["tick_fns"] == ["z502_gate_tick", "z502_persist_probe_tick"]
         assert manifest["verification"]["ok"] is True
         zplugin.replay(Path(manifest["_paths"]["zplugin"]).read_bytes(), stock)
-    print("PASS persist_probe preset builds & replays")
+
+        from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
+        from unicorn.arm64_const import (
+            UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_SP,
+        )
+        from firmware.z50ii_c103.symbols import FW_DATA  # noqa: F401
+        from z502patch.linker import parse_sections
+
+        def crc8_16(payload: int) -> int:
+            crc = 0
+            for i in range(2):
+                crc ^= (payload >> (i * 8)) & 0xFF
+                for _ in range(8):
+                    crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 0xFF
+            return crc
+
+        syms = {k: int(v, 16) for k, v in manifest["runtime"]["symbols"].items()}
+        uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+        uc.mem_map(0x401B0000, 0x40000)
+        for va, data in parse_sections(Path(manifest["_paths"]["elf"]).read_bytes()):
+            uc.mem_write(va, data)
+        uc.mem_map(0x0A0340B000, 0x2000)
+        uc.mem_map(0x0A03E6A000, 0x1000)
+        uc.mem_map(0x60000000, 0x10000)
+        stop = 0x50000000
+        uc.mem_map(stop, 0x1000)
+        uc.mem_write(stop, b"\xC0\x03\x5F\xD6" * 0x40)
+        word_va = FW_DATA.PERSIST_WORD1_CANDIDATE_VA
+        gate_va = FW_DATA.GATE_STATE_VA
+
+        def tick() -> None:
+            uc.reg_write(UC_ARM64_REG_SP, 0x60008000)
+            uc.reg_write(UC_ARM64_REG_LR, stop)
+            uc.emu_start(syms["z502_persist_probe_tick"], stop, count=200000)
+            assert uc.reg_read(UC_ARM64_REG_PC) == stop
+
+        def word() -> int:
+            return int.from_bytes(uc.mem_read(word_va, 4), "little")
+
+        def aux() -> tuple[int, int]:
+            return (int.from_bytes(uc.mem_read(gate_va + 0x28, 4), "little"),
+                    int.from_bytes(uc.mem_read(gate_va + 0x2C, 4), "little"))
+
+        uc.mem_write(gate_va, b"\x00" * 0x30)
+        uc.mem_write(word_va, (0x5A).to_bytes(4, "little"))
+        tick()
+        p1 = 0xA001
+        assert aux() == (1, 1)
+        assert word() == 0x5A | (p1 << 8) | (crc8_16(p1) << 24)
+        saved = word()
+        tick()
+        assert word() == saved and aux() == (1, 1)
+
+        uc.mem_write(gate_va + 0x28, b"\x00" * 8)
+        tick()
+        p2 = 0xA002
+        assert aux() == (1, 2)
+        assert word() == 0x5A | (p2 << 8) | (crc8_16(p2) << 24)
+
+        uc.mem_write(gate_va + 0x28, b"\x00" * 8)
+        uc.mem_write(word_va, (0x11 | (0xA005 << 8) | (0x00 << 24)).to_bytes(4, "little"))
+        tick()
+        p1 = 0xA001
+        assert aux() == (1, 1)
+        assert word() == 0x11 | (p1 << 8) | (crc8_16(p1) << 24)
+
+        uc.mem_write(gate_va + 0x28, b"\x00" * 8)
+        uc.mem_write(word_va, (0x77).to_bytes(4, "little"))
+        tick()
+        assert aux() == (1, 1) and (word() & 0xFF) == 0x77
+
+        uc.mem_write(gate_va + 0x28, b"\x00" * 8)
+        uc.mem_write(word_va, (0x22 | (0x1234 << 8)).to_bytes(4, "little"))
+        tick()
+        assert aux() == (1, 1) and (word() & 0xFF) == 0x22
+
+        uc.mem_write(gate_va + 0x28, b"\x00" * 8)
+        uc.mem_write(word_va, (0x33 | ((0xA000 | 0x1FFF) << 8) | (crc8_16(0xA000 | 0x1FFF) << 24)).to_bytes(4, "little"))
+        tick()
+        assert aux() == (1, 0)
+        assert word() == 0x33 | (0xA000 << 8) | (crc8_16(0xA000) << 24)
+    print("PASS persist_probe preset builds/replays and runtime tick decodes, increments, wraps and guards once-per-boot OK")
 
 
 def test_dry_run_writes_nothing() -> None:

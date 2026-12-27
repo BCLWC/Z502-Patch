@@ -16,7 +16,7 @@
  *     invalid, old-ABI or garbage state is wiped and reinitialised cleanly;
  *   - FLAG_DISABLED makes both the periodic entry, dispatcher guard and gate
  *     tick inert (stock pass-through);
- *   - payload stays pure RO (no .data/.bss/.got).
+ *   - payload stays pure RO in NOR (no .data/.bss; read-only .got is packed).
  */
 #include "z502_gate.h"
 #include "z502_mem.h"

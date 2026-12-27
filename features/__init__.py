@@ -17,9 +17,9 @@ from .core.persist_probe.feature import PersistProbeFeature
 from .display.battery_pct.feature import BatteryPctFeature
 from .display.frame_guides.feature import FrameGuidesFeature
 from .display.lens_hud.feature import LensHudFeature
-from .photo.film_grain.feature import FilmGrainFeature
+from .photo.force_es.feature import ForceEsFeature
 from .photo.photo_crop.feature import PhotoCropFeature
-from .photo.raw_precapture.feature import RawPrecaptureFeature
+from .photo.high_speed_raw.feature import HighSpeedRawFeature
 from .ui.fwver.feature import FwVerFeature
 from .video.gyro_gcsv.feature import GyroGcsvFeature
 from .video.video_bitrate.feature import VideoBitrateFeature
@@ -30,8 +30,8 @@ ALL_FEATURES: tuple[type[Feature], ...] = (
     FwVerFeature,
     LoaderFeature,
     ShutterSoundFeature,
-    RawPrecaptureFeature,
-    FilmGrainFeature,
+    ForceEsFeature,
+    HighSpeedRawFeature,
     PhotoCropFeature,
     BatteryPctFeature,
     LensHudFeature,
@@ -52,8 +52,7 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "gate_only": ("gate",),  # minimal static gate (10 Hz periodic tick + boot clear + persist helper; no SD I/O)
     "fwver_only": ("gate", "fwver"),  # minimal UI smoke build: gate + Firmware Version (0x2EB) status line
     "shutter_sound": ("gate", "fwver", "shutter_sound"),  # static shutter sound + native Camera Sounds (0x2D3->0x2D5) menu + 0x2EB badge
-    "raw_precapture": ("gate", "fwver", "raw_precapture"),  # static C15/C30 14-bit RAW pre-capture + native Photo menu (0x01A->0x0BC) + 0x2EB badge
-    "film_grain": ("gate", "fwver", "film_grain"),  # Nikon Zf silver-halide still-JPEG film grain + native Photo menu (0x01A->0x0BC) + 0x2EB badge
+    "high_speed_raw": ("gate", "fwver", "high_speed_raw"),  # static C15/C30 14-bit high-speed RAW + native Photo menu (0x01A->0x0BC) + 0x2EB badge
     "photo_crop": ("gate", "fwver", "photo_crop"),  # Still-photo custom true image area (XPan 65:24 / 2.39:1 / 4:5) + Photo menu (0x01A) + 0x2EB badge
     "battery_pct": ("gate", "fwver", "battery_pct"),  # smooth Battery %/V HUD + native Setup menu (0x297->0x2D5) + 0x2EB badge
     "lens_hud": ("gate", "fwver", "lens_hud"),  # Live View focal length (mm) & focus distance (m) HUD + Setup menu (0x297) + 0x2EB badge
@@ -63,7 +62,10 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "video_orient": ("gate", "fwver", "video_orient"),  # Vertical/rotated MP4/MOV tkhd display matrix + native Video menu (0x105) + 0x2EB badge
     "gyro_gcsv": ("gate", "fwver", "gyro_gcsv"),  # Hidden ICM-42605 200 Hz gyro wakeup + Gyroflow .MOV/.gcsv + Video menu (0x105) + 0x2EB badge
     "video_bitrate": ("gate", "fwver", "video_bitrate"),  # Wave5 H.265/H.264 custom bitrate scaling (0.5x..2.0x) + Video menu (0x105) + 0x2EB badge
-    "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "film_grain", "battery_pct", "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 10-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge (with Shutter Count)
+    "combo": ("gate", "fwver", "shutter_sound", "high_speed_raw", "battery_pct", "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 9-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge (with Shutter Count)
+    "slim": ("gate", "fwver", "shutter_sound", "force_es", "high_speed_raw", "battery_pct", "ai_models"),  # user slim build: shutter + force electronic shutter + high-speed RAW + battery HUD + AI models
+    "force_es": ("gate", "fwver", "shutter_sound", "force_es"),  # diagnostic force electronic shutter + custom electronic sound
+    "force_es_diag": ("gate", "fwver", "shutter_sound", "force_es", "high_speed_raw", "battery_pct", "ai_models"),  # slim + force electronic shutter diagnostic; not part of slim
     "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
     "full": ("gate", "loader"),  # placeholder until concrete features are ported
     "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader

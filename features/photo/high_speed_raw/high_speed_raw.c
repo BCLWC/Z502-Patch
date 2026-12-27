@@ -1,11 +1,11 @@
-/* z502-patch — C15/C30 14-bit TicoRAW HE Pre-Release Capture (Z50II C1.03).
+/* z502-patch — C15/C30 14-bit TicoRAW HE High-Speed RAW Capture (Z50II C1.03).
  *
  * Pure-RO freestanding AArch64 module (zero .data, zero .bss).
  * Ported from hardware-verified Z50II C1.03 A2 table-free 4-role pipeline
  * (z502-precapture-c103 V1.1) and integrated with z502-patch's native
  * Photo Shooting Menu (0x01A -> 0x0BC) toggle and 0x0F0B persistence.
  */
-#include "raw_precapture.h"
+#include "high_speed_raw.h"
 #include "z502_gate.h"
 #include "z502_persist.h"
 
@@ -47,7 +47,7 @@ static inline uint64_t ld64(uint64_t a) { return *(volatile uint64_t *)(uintptr_
 static inline void     st32(uint64_t a, uint32_t v) { *(volatile uint32_t *)(uintptr_t)a = v; }
 static inline void     st64(uint64_t a, uint64_t v) { *(volatile uint64_t *)(uintptr_t)a = v; }
 
-static inline void precap_dmb(void) {
+static inline void high_speed_raw_dmb(void) {
 #if defined(__aarch64__)
     __asm__ volatile("dmb ishst" ::: "memory");
 #else
@@ -66,70 +66,79 @@ typedef uint32_t (*pre_count_fn_t)(uint32_t);
 #define STOCK_TIMER     ((timer_fn_t)(uintptr_t)FW_FN_A2_STOCK_TIMER)
 #define STOCK_PRE_COUNT ((pre_count_fn_t)(uintptr_t)FW_FN_A2_STOCK_PRE_COUNT)
 
-static void raw_precap_init_if_needed(void) {
-    volatile z502_raw_precap_state_t *st = z502_raw_precap_state();
-    if (st->magic == Z502_RAW_PRECAP_MAGIC) {
+static void high_speed_raw_init_if_needed(void) {
+    volatile z502_high_speed_raw_state_t *st = z502_high_speed_raw_state();
+    if (st->magic == Z502_HIGH_SPEED_RAW_MAGIC) {
         return;
     }
     uint32_t cfg = z502_persist_get_field(
-        Z502_PERSIST_PRECAP_CFG_SHIFT, Z502_PERSIST_PRECAP_CFG_MASK, 0u);
-    uint32_t en = 1u; /* default ON until user explicitly toggles OFF */
+        Z502_PERSIST_HIGH_SPEED_RAW_CFG_SHIFT, Z502_PERSIST_HIGH_SPEED_RAW_CFG_MASK, 0u);
+    uint32_t en = 0u; /* default OFF until user explicitly toggles ON */
     if (cfg != 0u) {
         en = z502_persist_get_field(
-            Z502_PERSIST_PRECAP_RAW_SHIFT, Z502_PERSIST_PRECAP_RAW_MASK, 1u) ? 1u : 0u;
+            Z502_PERSIST_HIGH_SPEED_RAW_SHIFT, Z502_PERSIST_HIGH_SPEED_RAW_MASK, 0u) ? 1u : 0u;
     }
     uint32_t bmode = z502_persist_get_field_w2(
-        Z502_PERSIST_W2_PRECAP_BURST_SHIFT, Z502_PERSIST_W2_PRECAP_BURST_MASK, Z502_PRECAP_BURST_STOCK);
-    if (bmode >= Z502_PRECAP_BURST_COUNT) {
-        bmode = Z502_PRECAP_BURST_STOCK;
+        Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_SHIFT, Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_MASK, Z502_HIGH_SPEED_RAW_BURST_STOCK);
+    if (bmode >= Z502_HIGH_SPEED_RAW_BURST_COUNT) {
+        bmode = Z502_HIGH_SPEED_RAW_BURST_STOCK;
     }
     st->enabled    = en;
     st->mark_cnt   = 0u;
     st->keep_cnt   = 0u;
     st->fill_cnt   = 0u;
     st->burst_mode = bmode;
-    precap_dmb();
-    st->magic = Z502_RAW_PRECAP_MAGIC;
+    high_speed_raw_dmb();
+    st->magic = Z502_HIGH_SPEED_RAW_MAGIC;
 }
 
-void z502_raw_precap_tick(void) {
-    raw_precap_init_if_needed();
+void z502_high_speed_raw_tick(void) {
+    high_speed_raw_init_if_needed();
 }
 
-uint32_t z502_raw_precap_menu_get(void) {
-    raw_precap_init_if_needed();
-    return z502_raw_precap_state()->enabled ? 1u : 0u;
+uint32_t z502_high_speed_raw_menu_get(void) {
+    high_speed_raw_init_if_needed();
+    return z502_high_speed_raw_state()->enabled ? 1u : 0u;
 }
 
-void z502_raw_precap_menu_pick(uint32_t idx) {
-    raw_precap_init_if_needed();
+void z502_high_speed_raw_menu_pick(uint32_t idx) {
+    high_speed_raw_init_if_needed();
     uint32_t en = (idx != 0u) ? 1u : 0u;
-    z502_raw_precap_state()->enabled = en;
-    precap_dmb();
-    z502_persist_set_field(Z502_PERSIST_PRECAP_RAW_SHIFT, Z502_PERSIST_PRECAP_RAW_MASK, en);
-    z502_persist_set_field(Z502_PERSIST_PRECAP_CFG_SHIFT, Z502_PERSIST_PRECAP_CFG_MASK, 1u);
+    z502_high_speed_raw_state()->enabled = en;
+    high_speed_raw_dmb();
+    z502_persist_set_field(Z502_PERSIST_HIGH_SPEED_RAW_SHIFT, Z502_PERSIST_HIGH_SPEED_RAW_MASK, en);
+    z502_persist_set_field(Z502_PERSIST_HIGH_SPEED_RAW_CFG_SHIFT, Z502_PERSIST_HIGH_SPEED_RAW_CFG_MASK, 1u);
 }
 
-uint32_t z502_raw_precap_burst_menu_get(void) {
-    raw_precap_init_if_needed();
-    uint32_t m = z502_raw_precap_state()->burst_mode;
-    return (m < Z502_PRECAP_BURST_COUNT) ? m : Z502_PRECAP_BURST_STOCK;
+uint32_t z502_high_speed_raw_burst_menu_get(void) {
+    high_speed_raw_init_if_needed();
+    uint32_t m = z502_high_speed_raw_state()->burst_mode;
+    return (m < Z502_HIGH_SPEED_RAW_BURST_COUNT) ? m : Z502_HIGH_SPEED_RAW_BURST_STOCK;
 }
 
-void z502_raw_precap_burst_menu_pick(uint32_t idx) {
-    raw_precap_init_if_needed();
-    uint32_t m = (idx < Z502_PRECAP_BURST_COUNT) ? idx : Z502_PRECAP_BURST_STOCK;
-    z502_raw_precap_state()->burst_mode = m;
-    precap_dmb();
-    z502_persist_set_field_w2(Z502_PERSIST_W2_PRECAP_BURST_SHIFT, Z502_PERSIST_W2_PRECAP_BURST_MASK, m);
+void z502_high_speed_raw_burst_menu_pick(uint32_t idx) {
+    high_speed_raw_init_if_needed();
+    uint32_t m = (idx < Z502_HIGH_SPEED_RAW_BURST_COUNT) ? idx : Z502_HIGH_SPEED_RAW_BURST_STOCK;
+    z502_high_speed_raw_state()->burst_mode = m;
+    high_speed_raw_dmb();
+    z502_persist_set_field_w2(Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_SHIFT, Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_MASK, m);
 }
 
-static int raw_precap_gate_ok(void) {
+/** 读取释放模式类别：单张=0，连拍（含 C15/C30）=1，自拍=4。 */
+static uint32_t high_speed_raw_drive_category(void) {
+    return ld32(FW_DRIVE_CATEGORY_VA);
+}
+
+static int high_speed_raw_gate_ok(void) {
     if (!z502_gate_allows_features()) {
         return 0;
     }
-    raw_precap_init_if_needed();
-    if (!z502_raw_precap_state()->enabled) {
+    high_speed_raw_init_if_needed();
+    if (!z502_high_speed_raw_state()->enabled) {
+        return 0;
+    }
+    /* HSFC 在单张/自拍会残留 3/6，先用释放模式类别限定为连拍。 */
+    if (high_speed_raw_drive_category() != FW_DRIVE_CATEGORY_CONTINUOUS) {
         return 0;
     }
     uint32_t md = ld32(FW_HSFC_MODE_VA);
@@ -155,15 +164,15 @@ static int is_marked(uint64_t r) {
 }
 
 /* Role 1 (mark): admitted C15/C30 frame -> temporarily M+0x28c = 1, call stock, restore 3. */
-uint64_t z502_raw_precap_mark_c(uint64_t req, uint64_t x1, uint64_t x2) {
-    if (raw_precap_gate_ok() && req != 0ull) {
+uint64_t z502_high_speed_raw_mark_c(uint64_t req, uint64_t x1, uint64_t x2) {
+    if (high_speed_raw_gate_ok() && req != 0ull) {
         uint64_t m = ld64(req + 0x18ull);
         uint64_t q = ld64(req + 0x20ull);
         if (gate_m(m) && q == m + M_Q_OFF && ld32(m + M_QUAL_OFF) == 3u) {
             st32(m + M_QUAL_OFF, A2_RAW_MODE);
             uint64_t ret = STOCK_MARK(req, x1, x2);
             st32(m + M_QUAL_OFF, 3u);
-            z502_raw_precap_state()->mark_cnt++;
+            z502_high_speed_raw_state()->mark_cnt++;
             return ret;
         }
     }
@@ -171,20 +180,20 @@ uint64_t z502_raw_precap_mark_c(uint64_t req, uint64_t x1, uint64_t x2) {
 }
 
 /* Role 2 (keep): marked frame with [R+0x540] == E -> stash E at [orig_sp], skip early free. */
-uint64_t z502_raw_precap_keep_c(uint64_t e, uint64_t r, uint64_t orig_sp) {
-    if (raw_precap_gate_ok() && e != 0ull && is_marked(r) && ld64(r + R_E_OFF) == e) {
+uint64_t z502_high_speed_raw_keep_c(uint64_t e, uint64_t r, uint64_t orig_sp) {
+    if (high_speed_raw_gate_ok() && e != 0ull && is_marked(r) && ld64(r + R_E_OFF) == e) {
         st64(orig_sp, e);
-        z502_raw_precap_state()->keep_cnt++;
+        z502_high_speed_raw_state()->keep_cnt++;
         return 0ull;
     }
     return STOCK_KEEP(e, r, orig_sp);
 }
 
 /* Role 3 (restore): put stashed E back into [R+0x540] if cleared, then call stock timer. */
-uint64_t z502_raw_precap_restore_c(uint64_t orig_sp, uint64_t r,
+uint64_t z502_high_speed_raw_restore_c(uint64_t orig_sp, uint64_t r,
                                    uint64_t x2, uint64_t x3, uint64_t x4,
                                    uint64_t x5, uint64_t x6, uint64_t x7) {
-    if (raw_precap_gate_ok() && is_marked(r)) {
+    if (high_speed_raw_gate_ok() && is_marked(r)) {
         uint64_t e = ld64(orig_sp);
         if (e != 0ull && ld64(r + R_E_OFF) == 0ull) {
             st64(r + R_E_OFF, e);
@@ -210,8 +219,8 @@ static uint32_t pv_one(uint64_t s, uint32_t src_off, uint32_t dst_off) {
 }
 
 /* Role 4 (fill post-call): populate HE TicoRAW descriptor, 3 JPEG previews, and ACR tags. */
-uint64_t z502_raw_precap_fill_c(uint64_t w0ret, uint64_t r, uint64_t s) {
-    if (raw_precap_gate_ok() && r != 0ull && s != 0ull &&
+uint64_t z502_high_speed_raw_fill_c(uint64_t w0ret, uint64_t r, uint64_t s) {
+    if (high_speed_raw_gate_ok() && r != 0ull && s != 0ull &&
         (uint32_t)w0ret == RAW_WRITER_MODE && is_marked(r)) {
         uint64_t e = ld64(r + R_E_OFF);
         uint64_t m = ld64(r + R_M_OFF);
@@ -230,7 +239,7 @@ uint64_t z502_raw_precap_fill_c(uint64_t w0ret, uint64_t r, uint64_t s) {
                 pv_one(s, S_SRC_VGA, S_PV_VGA);
                 if (ld32(m + M_TAGD_OFF) == 0u) st32(m + M_TAGD_OFF, 2u);
                 if (ld64(m + M_CROPBOX_OFF) == 0ull) st64(m + M_CROPBOX_OFF, ACR_CROPBOX_VAL);
-                z502_raw_precap_state()->fill_cnt++;
+                z502_high_speed_raw_state()->fill_cnt++;
             }
         }
     }
@@ -242,13 +251,13 @@ uint64_t z502_raw_precap_fill_c(uint64_t w0ret, uint64_t r, uint64_t s) {
  *   2x    (1): C15 -> 8/15/30 (0.5/1.0/2.0s), C30 -> 15/30/45 (0.5/1.0/1.5s).
  *   Max   (2): C15 -> 8/15/45 (0.5/1.0/3.0s), C30 -> 15/30/60 (0.5/1.0/2.0s).
  * C60 (5) & C120 (4) always delegate to stock 0x40F672CC untouched. */
-uint32_t z502_raw_precap_pre_count_c(uint32_t opt) {
+uint32_t z502_high_speed_raw_pre_count_c(uint32_t opt) {
     if (!z502_gate_allows_features()) {
         return STOCK_PRE_COUNT(opt);
     }
-    raw_precap_init_if_needed();
-    uint32_t bmode = z502_raw_precap_state()->burst_mode;
-    if (bmode == Z502_PRECAP_BURST_STOCK || bmode >= Z502_PRECAP_BURST_COUNT) {
+    high_speed_raw_init_if_needed();
+    uint32_t bmode = z502_high_speed_raw_state()->burst_mode;
+    if (bmode == Z502_HIGH_SPEED_RAW_BURST_STOCK || bmode >= Z502_HIGH_SPEED_RAW_BURST_COUNT) {
         return STOCK_PRE_COUNT(opt);
     }
     if (opt == 0u || opt > 3u) {
@@ -258,12 +267,12 @@ uint32_t z502_raw_precap_pre_count_c(uint32_t opt) {
     if (md == C15_MODE) {
         if (opt == 1u) return 8u;
         if (opt == 2u) return 15u;
-        return (bmode == Z502_PRECAP_BURST_MAX) ? 45u : 30u;
+        return (bmode == Z502_HIGH_SPEED_RAW_BURST_MAX) ? 45u : 30u;
     }
     if (md == C30_MODE) {
         if (opt == 1u) return 15u;
         if (opt == 2u) return 30u;
-        return (bmode == Z502_PRECAP_BURST_MAX) ? 60u : 45u;
+        return (bmode == Z502_HIGH_SPEED_RAW_BURST_MAX) ? 60u : 45u;
     }
     return STOCK_PRE_COUNT(opt);
 }

@@ -68,6 +68,7 @@ def _make_uc(elf_bytes: bytes):
     for base, sz in (
         (0x0A0340B000, 0x2000),  # gate state
         (0x0A03E6A000, 0x1000),  # Word2
+        (0x0A03700000, 0x10000), # tkhd / display dimension workspace
         (0x60000000, 0x10000),   # stack
         (WORK_VA, 0x1000),       # dst / src buffers
     ):
@@ -178,6 +179,58 @@ def main() -> int:
         assert call(syms["z502_persist_get_field_w2"], 5, 0x7, 0) == 3
         assert call(syms["z502_video_orient_menu_get"]) == 3
         print("PASS 4: Word2 (0x0F20) bits 8..10 persist with zero collision")
+
+        call(syms["z502_video_orient_menu_pick"], 3)
+        uc.mem_write(DST_VA, b"\x00" * 36)
+        env["vec_calls"] = 0
+        ret = call(syms["z502_video_orient_tkhd_matrix"], DST_VA, SRC_VA, 35)
+        assert ret == DST_VA and bytes(uc.mem_read(DST_VA, 35)) == MAT_0[:35]
+        assert env["vec_calls"] == 0
+        call(syms["z502_video_orient_menu_pick"], 9)
+        assert call(syms["z502_video_orient_menu_get"]) == 0
+        call(syms["z502_persist_set_field_w2"], 8, 7, 5)
+        assert call(syms["z502_video_orient_menu_get"]) == 0
+        uc.mem_write(DST_VA, b"\x00" * 36)
+        ret = call(syms["z502_video_orient_tkhd_matrix"], DST_VA, SRC_VA, 36)
+        assert ret == DST_VA and bytes(uc.mem_read(DST_VA, 36)) == MAT_0
+        call(syms["z502_video_orient_menu_pick"], 3)
+        gate_va = GATE_STATE_VA
+        flags = struct.unpack("<I", uc.mem_read(gate_va + 0x10, 4))[0]
+        uc.mem_write(gate_va + 0x10, struct.pack("<I", flags | 2))
+        uc.mem_write(DST_VA, b"\x00" * 36)
+        env["vec_calls"] = 0
+        ret = call(syms["z502_video_orient_tkhd_matrix"], DST_VA, SRC_VA, 36)
+        assert ret == DST_VA and bytes(uc.mem_read(DST_VA, 36)) == MAT_0
+        assert env["vec_calls"] == 0
+        uc.mem_write(gate_va + 0x10, struct.pack("<I", flags))
+        print("PASS length guard, invalid index/persisted value and gate-disabled passthrough OK")
+
+        x19_va = 0x0A03708000
+        dst_tkhd = x19_va + 0x12C
+        call(syms["z502_video_orient_menu_pick"], 2)
+        call(syms["z502_frame_guides_menu_pick"], 2)
+        uc.mem_write(x19_va, b"\x00" * 0x600)
+        uc.mem_write(x19_va + 0x518, struct.pack("<II", 3840 << 16, 2160 << 16))
+        uc.mem_write(dst_tkhd, b"\x00" * 36)
+        ret = call(syms["z502_video_orient_tkhd_matrix"], dst_tkhd, SRC_VA, 36)
+        assert ret == dst_tkhd and bytes(uc.mem_read(dst_tkhd, 36)) == MAT_90
+        tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
+        assert (tw >> 16, th >> 16) == (3840, 1604)
+        uc.mem_write(x19_va + 0x518, struct.pack("<II", (3840 << 16) | 1, 2160 << 16))
+        call(syms["z502_video_orient_tkhd_matrix"], dst_tkhd, SRC_VA, 36)
+        tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
+        assert tw == (3840 << 16) | 1 and th == 2160 << 16
+        for pw, ph in ((639, 2160), (9000, 2160), (3840, 359), (3840, 9000)):
+            uc.mem_write(x19_va + 0x518, struct.pack("<II", pw << 16, ph << 16))
+            call(syms["z502_video_orient_tkhd_matrix"], dst_tkhd, SRC_VA, 36)
+            tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
+            assert (tw >> 16, th >> 16) == (pw, ph)
+        call(syms["z502_frame_guides_menu_pick"], 0)
+        uc.mem_write(x19_va + 0x518, struct.pack("<II", 3840 << 16, 2160 << 16))
+        call(syms["z502_video_orient_tkhd_matrix"], dst_tkhd, SRC_VA, 36)
+        tw, th = struct.unpack("<II", uc.mem_read(x19_va + 0x518, 8))
+        assert (tw >> 16, th >> 16) == (3840, 2160)
+        print("PASS tkhd crop dimension sync and its address/low-bit/range/crop guards OK")
 
     print("VIDEO ORIENT TESTS OK")
     return 0

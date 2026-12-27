@@ -58,14 +58,21 @@ def _make_uc(elf_bytes: bytes):
     ):
         uc.mem_map(base, sz)
 
-    env = {"calls": [], "reject_above": 700_000_000}
+    env = {"calls": [], "reject_above": 700_000_000, "reject_crop": False}
 
     def on_code(u, addr, _sz, _ud):
         if addr == FW_FUNCS.VPU_CHECK_ENC_OPEN_PARAM:
             pop = u.reg_read(UC_ARM64_REG_X0)
+            if pop == 0:
+                env["calls"].append(None)
+                u.reg_write(UC_ARM64_REG_X0, 0)
+                return
             br = struct.unpack("<I", u.mem_read(pop + 0x90, 4))[0]
+            crop_words = struct.unpack("<4I", u.mem_read(pop + 0xD0, 16))
             env["calls"].append(br)
             rc = 3 if br > env["reject_above"] else 0
+            if env["reject_crop"] and any(crop_words):
+                rc = 7
             u.reg_write(UC_ARM64_REG_X0, rc)
 
     uc.hook_add(UC_HOOK_CODE, on_code)
@@ -158,7 +165,89 @@ def main() -> int:
         fl = struct.unpack("<I", uc.mem_read(FW_DATA.GATE_STATE_VA + 0x10, 4))[0]
         uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", fl | 2))
         assert run_open(0xC, 30, 180_000_000) == (0, 180_000_000)
+        uc.mem_write(FW_DATA.GATE_STATE_VA + 0x10, struct.pack("<I", fl))
         print("PASS 4: Non-video, zero-bitrate & gate-disabled passthrough guards verified")
+
+        def run_open_ex(fmt, fps, br, pw=0, ph=0, conf=(0, 0, 0, 0)):
+            env["calls"].clear()
+            uc.mem_write(POP_VA, b"\x00" * 0x470)
+            uc.mem_write(POP_VA + 0x0C, struct.pack("<I", fmt))
+            uc.mem_write(POP_VA + 0x14, struct.pack("<I", pw))
+            uc.mem_write(POP_VA + 0x18, struct.pack("<I", ph))
+            uc.mem_write(POP_VA + 0x24, struct.pack("<I", fps))
+            uc.mem_write(POP_VA + 0x90, struct.pack("<I", br))
+            uc.mem_write(POP_VA + 0x9C, struct.pack("<I", 1))
+            uc.mem_write(POP_VA + 0xD0, struct.pack("<4I", *conf))
+            rc = call(syms["z502_video_bitrate_check_param"], POP_VA)
+            out_br = struct.unpack("<I", uc.mem_read(POP_VA + 0x90, 4))[0]
+            out_conf = struct.unpack("<4I", uc.mem_read(POP_VA + 0xD0, 16))
+            return rc, out_br, out_conf
+
+        env["calls"].clear()
+        assert call(syms["z502_video_bitrate_check_param"], 0) == 0
+        assert env["calls"] == [None]
+        call(syms["z502_video_bitrate_menu_pick"], 9)
+        assert call(syms["z502_video_bitrate_menu_get"]) == 0
+        call(syms["z502_persist_set_field_w3"], 0, 7, 6)
+        assert call(syms["z502_video_bitrate_menu_get"]) == 0
+        call(syms["z502_video_bitrate_menu_pick"], 1)
+        rc, out_br, _conf = run_open_ex(0xC, 30, 1_000_000)
+        assert rc == 0 and out_br == 2_000_000
+        rc, out_br, _conf = run_open_ex(0xC, 3_000_000, 1_000_000)
+        assert rc == 0 and out_br == 3_100_000
+        rc, out_br, _conf = run_open_ex(0xC, 600_000_000, 1_000_000)
+        assert rc == 0 and out_br == 2_000_000
+        print("PASS NULL pop, invalid menu/persisted tier, minimum bitrate and fps-floor clamps OK")
+
+        call(syms["z502_video_bitrate_menu_pick"], 5)
+        call(syms["z502_frame_guides_menu_pick"], 2)
+        rc, out_br, conf = run_open_ex(0xC, 30, 180_000_000, 3840, 2160)
+        assert (rc, out_br, conf) == (0, 360_000_000, (278, 278, 0, 0)), (rc, out_br, conf)
+        for conf_in, pw, ph, expected in (
+            ((1, 0, 0, 0), 3840, 2160, (1, 0, 0, 0)),
+            ((0xFFFE, 0, 0, 0), 3840, 2160, (0xFFFE, 0, 0, 0)),
+            ((0, 0xFFFE, 0, 0), 3840, 2160, (0, 0xFFFE, 0, 0)),
+            ((1000, 0, 0, 0), 1920, 1080, (1000, 0, 0, 0)),
+        ):
+            rc, out_br, out_conf = run_open_ex(0xC, 30, 180_000_000, pw, ph, conf_in)
+            assert rc == 0 and out_br == 360_000_000 and out_conf == expected, (conf_in, out_conf)
+        call(syms["z502_frame_guides_menu_pick"], 1)
+        for conf_in, expected in (
+            ((0, 0, 0xFFFE, 0), (0, 0, 0xFFFE, 0)),
+            ((0, 0, 0, 0xFFFE), (0, 0, 0, 0xFFFE)),
+            ((0, 0, 700, 0), (0, 0, 700, 0)),
+        ):
+            rc, out_br, out_conf = run_open_ex(0xC, 30, 180_000_000, 1920, 1080, conf_in)
+            assert rc == 0 and out_br == 360_000_000 and out_conf == expected, (conf_in, out_conf)
+        print("PASS crop conformance guards reject odd, overflow and oversized margins untouched")
+
+        call(syms["z502_frame_guides_menu_pick"], 2)
+        env["reject_crop"] = True
+        rc, out_br, out_conf = run_open_ex(0xC, 30, 180_000_000, 3840, 2160)
+        assert rc == 0 and out_br == 360_000_000 and out_conf == (0, 0, 0, 0)
+        assert env["calls"] == [360_000_000, 360_000_000]
+        env["reject_crop"] = False
+        env["reject_above"] = 250_000_000
+        rc, out_br, out_conf = run_open_ex(0xC, 30, 180_000_000, 3840, 2160)
+        assert rc == 0 and out_br == 180_000_000 and out_conf == (0, 0, 0, 0)
+        assert env["calls"] == [360_000_000, 360_000_000, 180_000_000]
+        env["reject_above"] = 700_000_000
+        print("PASS two-stage crop then bitrate rollback restores stock parameters")
+
+        elf_solo = Path(m_solo["_paths"]["elf"]).read_bytes()
+        syms_solo = {k: int(v, 16) for k, v in m_solo["runtime"]["symbols"].items()}
+        uc_solo, env_solo, call_solo = _make_uc(elf_solo)
+        assert "z502_frame_guides_crop_dims" not in syms_solo
+        call_solo(syms_solo["z502_gate_tick"])
+        call_solo(syms_solo["z502_video_bitrate_menu_pick"], 5)
+        uc_solo.mem_write(POP_VA, b"\x00" * 0x470)
+        uc_solo.mem_write(POP_VA + 0x0C, struct.pack("<I", 0xC))
+        uc_solo.mem_write(POP_VA + 0x24, struct.pack("<I", 30))
+        uc_solo.mem_write(POP_VA + 0x90, struct.pack("<I", 180_000_000))
+        assert call_solo(syms_solo["z502_video_bitrate_check_param"], POP_VA) == 0
+        assert struct.unpack("<I", uc_solo.mem_read(POP_VA + 0x90, 4))[0] == 360_000_000
+        print("PASS standalone video_bitrate weak-null crop hook path OK")
+
         print("VIDEO BITRATE TESTS OK")
     return 0
 

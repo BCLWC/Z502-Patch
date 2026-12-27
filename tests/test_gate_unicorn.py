@@ -59,6 +59,8 @@ def make(candidate: bytes, manifest: dict, *, preload: bytes | None = None) -> d
     tick_va = int(syms["z502_gate_tick"], 16)
     mod_va = int(syms["z502_modules_tick"], 16)
     boot_va = int(syms["z502_gate_boot_clear"], 16)
+    allows_va = int(syms["z502_gate_allows_features"], 16)
+    valid_va = int(syms["z502_gate_state_valid"], 16)
     state_va, state_size = sym.FW_DATA.GATE_STATE_VA, sym.FW_DATA.GATE_STATE_SIZE
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
@@ -88,7 +90,7 @@ def make(candidate: bytes, manifest: dict, *, preload: bytes | None = None) -> d
     def state() -> dict:
         return unpack_state(bytes(uc.mem_read(state_va, 48)))
 
-    def call_at(va: int, *, x0: int = 0x64, count: int = 20000) -> None:
+    def call_at(va: int, *, x0: int = 0x64, count: int = 20000) -> int:
         hits.clear()
         sentinels = {R.UC_ARM64_REG_X19 + i: 0x11110000 + i for i in range(10)}
         for reg, val in sentinels.items():
@@ -103,6 +105,7 @@ def make(candidate: bytes, manifest: dict, *, preload: bytes | None = None) -> d
             assert uc.reg_read(reg) == val, "callee-saved register clobbered"
         assert uc.reg_read(R.UC_ARM64_REG_X29) == 0x70000000
         assert uc.reg_read(R.UC_ARM64_REG_SP) == STACK_TOP
+        return uc.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
 
     def run_wrapper(*, expect_dispatch: bool = True) -> None:
         call_at(wrapper_va, x0=0x64)
@@ -126,7 +129,9 @@ def make(candidate: bytes, manifest: dict, *, preload: bytes | None = None) -> d
     return {"run_wrapper": run_wrapper, "run_modules": run_modules,
             "run_boot_clear": run_boot_clear, "state": state, "uc": uc,
             "state_va": state_va, "boot_wrapper_va": boot_wrapper_va,
-            "boot_orig_va": boot_orig_va, "boot_va": boot_va}
+            "boot_orig_va": boot_orig_va, "boot_va": boot_va,
+            "call_at": call_at, "entry_va": entry_va, "tick_va": tick_va,
+            "allows_va": allows_va, "valid_va": valid_va}
 
 
 def persist_api_tests(candidate: bytes, manifest: dict) -> None:
@@ -204,6 +209,60 @@ def persist_api_tests(candidate: bytes, manifest: dict) -> None:
     print("PASS persist: golden hw vectors + Word1 (0x0F0B) & Word2 (0x0F20) isolation verified")
 
 
+def gate_validation_tests(candidate: bytes, manifest: dict) -> None:
+    valid = pack_state()
+    malformed = {
+        "magic": pack_state(magic=0xDEADBEEF),
+        "abi": pack_state(abi=2),
+        "size": pack_state(size=40),
+        "region": pack_state(region=50),
+    }
+
+    s = make(candidate, manifest, preload=valid)
+    uc = s["uc"]
+    state_va = s["state_va"]
+    call_at = s["call_at"]
+
+    uc.mem_write(state_va, valid)
+    assert call_at(s["valid_va"], x0=state_va) == 1, "valid state must pass validation"
+    for name, raw in malformed.items():
+        uc.mem_write(state_va, raw)
+        assert call_at(s["valid_va"], x0=state_va) == 0, f"state_valid must reject bad {name}"
+
+    assert call_at(s["allows_va"]) == 1, "clean re-init state must allow features"
+    assert s["state"]()["ticks"] == 0
+    for name, raw in malformed.items():
+        uc.mem_write(state_va, raw)
+        assert call_at(s["allows_va"]) == 1, f"allows_features must reinit after bad {name}"
+        st = s["state"]()
+        assert (st["magic"], st["abi"], st["size"], st["region"], st["flags"], st["ticks"], st["boots"]) == (
+            MAGIC, ABI, SIZEOF, REGION, 1, 0, 1
+        ), (name, st)
+
+    for name, raw in malformed.items():
+        uc.mem_write(state_va, raw)
+        call_at(s["entry_va"])
+        st = s["state"]()
+        assert (st["magic"], st["abi"], st["ticks"], st["flags"]) == (MAGIC, ABI, 1, 1), (name, st)
+
+    for name, raw in malformed.items():
+        uc.mem_write(state_va, raw)
+        call_at(s["tick_va"])
+        st = s["state"]()
+        assert (st["magic"], st["abi"], st["ticks"], st["flags"]) == (MAGIC, ABI, 1, 1), (name, st)
+
+    disabled = pack_state(flags=2, ticks=7, last=7)
+    uc.mem_write(state_va, disabled)
+    assert call_at(s["allows_va"]) == 0, "disabled state must block features"
+    uc.mem_write(state_va, disabled)
+    call_at(s["entry_va"])
+    assert s["state"]() == unpack_state(disabled), "disabled periodic entry must stay inert"
+    uc.mem_write(state_va, disabled)
+    call_at(s["tick_va"])
+    assert s["state"]() == unpack_state(disabled), "disabled tick must stay inert"
+    print("PASS 5: per-field state validation, direct allows/entry/tick reinit, disabled direct tick inert")
+
+
 def main() -> int:
     pkg = builder.firmware_package()
     stock = builder.resolve_stock(pkg).read_bytes()
@@ -259,6 +318,7 @@ def main() -> int:
     ), st
     print(f"PASS 4: boot-clear ({s['boot_wrapper_va']:#x} -> orig {s['boot_orig_va']:#x} -> {s['boot_va']:#x}) + clean restart at ticks=1")
 
+    gate_validation_tests(candidate, manifest)
     persist_api_tests(candidate, manifest)
 
     print("GATE UNICORN OK")

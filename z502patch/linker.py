@@ -56,7 +56,7 @@ def parse_symbols(d: bytes) -> dict[str, int]:
     return out
 
 
-def parse_sections(d: bytes, wanted: tuple[str, ...] = (".text", ".rodata", ".data")) -> list[tuple[int, bytes]]:
+def parse_sections(d: bytes, wanted: tuple[str, ...] = (".text", ".rodata", ".data", ".got")) -> list[tuple[int, bytes]]:
     secs, shstrndx = _sections(d)
     names_sec = secs[shstrndx]
     table = d[names_sec[4]:names_sec[4] + names_sec[5]]
